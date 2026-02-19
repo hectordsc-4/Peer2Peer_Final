@@ -8,6 +8,7 @@ import channel.Channel;
 import channel.HealthChannel;
 import connectors.ServerConnector;
 import connectors.ClientConnector;
+import utils.NetworkUtils;
 
 import java.util.Timer;
 import java.util.TimerTask;
@@ -32,20 +33,18 @@ public class MasterController {
     private String peerHost;
     private int peerPort;
 
-    // Timer para health checks periódicos
+    // Timer para health checks
     private Timer healthCheckTimer;
-    private static final long HEALTH_CHECK_INTERVAL = 3000; // 3 segundos
+    private static final long HEALTH_CHECK_INTERVAL = 3000;
 
     public MasterController() {
-        System.out.println("\n🎮🎮🎮 MASTERCONTROLLER: CONSTRUCTOR 🎮🎮🎮");
-        // Inicializar el sistema de comunicaciones
+        System.out.println("\n🎮🎮🎮 MASTERCONTROLLER: CONSTRUCTOR");
         initializeCommunications();
     }
 
     private void initializeCommunications() {
-        System.out.println("📡 MasterController: Inicializando sistema de comunicaciones");
+        System.out.println("📡 MasterController: Inicializando comunicaciones");
 
-        // Crear instancias de las clases de comunicación
         this.coms = new Coms(this);
         this.channel = new Channel(this);
         this.healthChannel = new HealthChannel(this);
@@ -57,127 +56,53 @@ public class MasterController {
         channel.setHealthChannel(healthChannel);
         coms.setChannel(channel);
 
-        // Configurar referencias en connectors
         serverConnector.setChannel(channel);
         serverConnector.setHealthChannel(healthChannel);
         clientConnector.setChannel(channel);
         clientConnector.setHealthChannel(healthChannel);
 
-        System.out.println("✅ MasterController: Comunicaciones inicializadas");
-        System.out.println("   • Coms: " + (coms != null ? "OK" : "NULL"));
-        System.out.println("   • Channel: " + (channel != null ? "OK" : "NULL"));
-        System.out.println("   • HealthChannel: " + (healthChannel != null ? "OK" : "NULL"));
-        System.out.println("   • ServerConnector: " + (serverConnector != null ? "OK" : "NULL"));
-        System.out.println("   • ClientConnector: " + (clientConnector != null ? "OK" : "NULL"));
+        System.out.println("✅ MasterController: Comunicaciones listas");
     }
 
     /**
-     * MÉTODO CRÍTICO: Inicia la aplicación completa
-     * Este método es llamado desde Main
+     * Inicia la aplicación completa
      */
     public void startApplication(boolean asServer) {
-        System.out.println("\n🎮🎮🎮 MASTERCONTROLLER: INICIANDO APLICACIÓN en modo " +
-                (asServer ? "SERVIDOR" : "CLIENTE") + " 🎮🎮🎮");
+        System.out.println("\n🎮🎮🎮 MASTERCONTROLLER: INICIANDO APLICACIÓN");
 
         this.isServer = asServer;
 
-        // PASO 1: Crear el MODELO
-        System.out.println("\n📦 MasterController: Creando Modelo");
+        // Crear MVC
         this.model = new Model();
-
-        // PASO 2: Crear la VISTA
-        System.out.println("🖥️ MasterController: Creando Vista");
         this.view = new View(model);
-
-        // PASO 3: Crear el CONTROLADOR
-        System.out.println("🎮 MasterController: Creando Controlador");
         this.controller = new Controller(model, view);
 
-        // PASO 4: ¡CONECTAR CONTROLLER CON MASTERCONTROLLER!
-        System.out.println("🔗 MasterController: Conectando Controller con MasterController");
+        // Conectar Controller con MasterController
         this.controller.setMasterController(this);
 
-        // PASO 5: Configurar el modelo con el rol
-        System.out.println("⚙️ MasterController: Configurando rol en modelo");
+        // Configurar rol en modelo
         model.setServer(asServer);
 
-        // PASO 6: ¡INICIAR LA APLICACIÓN EN EL CONTROLLER!
-        System.out.println("🚀 MasterController: Llamando a controller.startApplication()");
+        // Iniciar la aplicación en Controller
         this.controller.startApplication(asServer);
 
-        // PASO 7: Verificar que todo está conectado
-        verifyConnections();
-
-        System.out.println("\n✅✅✅ MASTERCONTROLLER: APLICACIÓN INICIADA CORRECTAMENTE ✅✅✅");
+        System.out.println("✅ MasterController: Aplicación iniciada");
+        System.out.println("   📍 IP Local: " + NetworkUtils.getLocalIP());
     }
+
+    // ==================== RECEPCIÓN DE ACCIONES DEL CONTROLLER ====================
 
     /**
-     * Verifica que todas las conexiones estén establecidas
-     */
-    private void verifyConnections() {
-        System.out.println("\n🔍 MasterController: Verificando conexiones:");
-        System.out.println("   • Model: " + (model != null ? "✓" : "✗"));
-        System.out.println("   • View: " + (view != null ? "✓" : "✗"));
-        System.out.println("   • Controller: " + (controller != null ? "✓" : "✗"));
-        System.out.println("   • Controller -> MasterController: " +
-                (controller.getMasterController() != null ? "✓" : "✗"));
-    }
-
-    private void startHealthCheckTimer() {
-        if (healthCheckTimer != null) {
-            healthCheckTimer.cancel();
-        }
-
-        healthCheckTimer = new Timer();
-        healthCheckTimer.scheduleAtFixedRate(new TimerTask() {
-            @Override
-            public void run() {
-                if (isConnected) {
-                    performHealthCheck();
-                }
-            }
-        }, HEALTH_CHECK_INTERVAL, HEALTH_CHECK_INTERVAL);
-
-        System.out.println("❤️ MasterController: HealthCheck timer iniciado");
-    }
-
-    private void performHealthCheck() {
-        // El HealthChannel envía un mensaje de tipo 1 (pregunta)
-        if (healthChannel != null) {
-            healthChannel.sendHealthCheck();
-        }
-    }
-
-    // ==================== MÉTODOS PARA RECIBIR NOTIFICACIONES DEL CONTROLLER ====================
-
-    /**
-     * MÉTODO CRÍTICO: Recibe acciones del Controller
-     * Este método es llamado desde Controller.notifyMasterController()
+     * Recibe acciones del Controller
      */
     public void handleControllerAction(String action, Object data) {
-        System.out.println("📨 MasterController: Acción RECIBIDA del Controller -> " + action);
+        System.out.println("\n📨 MasterController: Acción RECIBIDA del Controller -> " + action);
 
         switch (action) {
-            case "APPLICATION_STOPPED":
-                handleApplicationStopped();
-                break;
-
-            case "BALL_GENERATED":
-                System.out.println("   → Pelota generada localmente");
-                break;
-
-            case "BALL_REMOVED":
-                System.out.println("   → Pelota eliminada localmente");
-                break;
-
-            case "BALLS_REMOVED_ALL":
-                System.out.println("   → Todas las pelotas eliminadas");
-                break;
-
             case "START_SERVER":
                 if (data instanceof Controller.ConnectionInfo) {
                     Controller.ConnectionInfo info = (Controller.ConnectionInfo) data;
-                    System.out.println("   → Iniciando servidor en puerto " + info.port);
+                    System.out.println("   → Iniciando SERVIDOR en puerto " + info.port);
                     startServer(info.port);
                 }
                 break;
@@ -185,42 +110,43 @@ public class MasterController {
             case "CONNECT_TO_SERVER":
                 if (data instanceof Controller.ConnectionInfo) {
                     Controller.ConnectionInfo info = (Controller.ConnectionInfo) data;
-                    System.out.println("   → Conectando a servidor " + info.host + ":" + info.port);
+                    System.out.println("   → Conectando a SERVIDOR " + info.host + ":" + info.port);
                     connectToServer(info.host, info.port);
                 }
                 break;
 
             case "DISCONNECT":
-                System.out.println("   → Desconectando del peer");
                 handleDisconnect();
                 break;
 
+            // ===== CASOS CRÍTICOS PARA TRANSFERENCIA DE PELOTAS =====
             case "BALL_TO_CLIENT":
-                // Una pelota ha pasado del servidor al cliente
                 if (data instanceof Model.Ball) {
-                    System.out.println("   → Enviando pelota al CLIENTE");
-                    sendBallToPeer((Model.Ball) data);
+                    Model.Ball ball = (Model.Ball) data;
+                    System.out.println("   🔴🔴🔴 Enviando pelota al CLIENTE: " + ball);
+                    sendBallToPeer(ball);
                 }
                 break;
 
             case "BALL_TO_SERVER":
-                // Una pelota ha pasado del cliente al servidor
                 if (data instanceof Model.Ball) {
-                    System.out.println("   → Enviando pelota al SERVIDOR");
-                    sendBallToPeer((Model.Ball) data);
+                    Model.Ball ball = (Model.Ball) data;
+                    System.out.println("   🔵🔵🔵 Enviando pelota al SERVIDOR: " + ball);
+                    sendBallToPeer(ball);
                 }
                 break;
 
             case "CONNECTION_FAILED":
-                System.out.println("   → Conexión fallida");
                 handleConnectionFailed();
                 break;
 
-            case "HEALTH_CHECK_REQUEST":
-                System.out.println("   → Solicitando health check");
-                if (healthChannel != null) {
-                    healthChannel.sendHealthCheck();
-                }
+            case "APPLICATION_STOPPED":
+                handleApplicationStopped();
+                break;
+
+            case "BALL_GENERATED":
+            case "BALL_REMOVED":
+                // Solo logging, no acción de red necesaria
                 break;
 
             default:
@@ -230,31 +156,42 @@ public class MasterController {
 
     // ==================== MÉTODOS DE CONEXIÓN ====================
 
+    /**
+     * Inicia el servidor para aceptar conexiones entrantes
+     */
     private void startServer(int port) {
         System.out.println("🌐 MasterController: Iniciando servidor en puerto " + port);
         this.peerPort = port;
 
-        // Usar ServerConnector para establecer el servidor
         if (serverConnector != null) {
             serverConnector.startServer(port);
-        } else {
-            System.err.println("❌ MasterController: ServerConnector es null");
+
+            System.out.println("\n🔴🔴🔴 SERVIDOR LISTO 🔴🔴🔴");
+            System.out.println("   IP Local: " + NetworkUtils.getLocalIP());
+            System.out.println("   Puerto: " + port);
+            System.out.println("   Esperando conexión de cliente...\n");
+
+            if (view != null) {
+                view.showMessage("Servidor listo en puerto " + port);
+                view.showConnectionStatus(false);
+            }
         }
     }
 
+    /**
+     * Conecta como cliente a un servidor remoto
+     */
     private void connectToServer(String host, int port) {
         System.out.println("🌐 MasterController: Conectando a servidor " + host + ":" + port);
         this.peerHost = host;
         this.peerPort = port;
 
-        // Usar ClientConnector para conectar al servidor
         if (clientConnector != null) {
             clientConnector.connect(host, port);
 
-            // Iniciar health checks cuando conecte
-            startHealthCheckTimer();
-        } else {
-            System.err.println("❌ MasterController: ClientConnector es null");
+            if (view != null) {
+                view.showMessage("Conectando a " + host + ":" + port + "...");
+            }
         }
     }
 
@@ -262,18 +199,15 @@ public class MasterController {
         System.out.println("🔌 MasterController: Desconectando");
         this.isConnected = false;
 
-        // Detener health checks
         if (healthCheckTimer != null) {
             healthCheckTimer.cancel();
             healthCheckTimer = null;
         }
 
-        // Cerrar conexiones
         if (channel != null) {
             channel.close();
         }
 
-        // Actualizar modelo
         if (model != null) {
             model.setConnected(false);
             model.setPeerAlive(false);
@@ -284,7 +218,6 @@ public class MasterController {
         System.out.println("❌ MasterController: Conexión fallida");
         this.isConnected = false;
 
-        // Actualizar modelo
         if (model != null) {
             model.setConnected(false);
             model.setPeerAlive(false);
@@ -294,41 +227,46 @@ public class MasterController {
     private void handleApplicationStopped() {
         System.out.println("🛑 MasterController: Aplicación deteniéndose");
 
-        // Detener timer
         if (healthCheckTimer != null) {
             healthCheckTimer.cancel();
-            healthCheckTimer = null;
         }
 
-        // Cerrar conexiones
         if (channel != null) {
             channel.close();
         }
 
-        // Cerrar vista
         if (view != null) {
             view.close();
         }
     }
 
-    // ==================== MÉTODOS PARA ENVÍO DE DATOS ====================
+    // ==================== MÉTODO CRÍTICO: ENVÍO DE PELOTAS AL PEER ====================
 
+    /**
+     * Envía una pelota al otro dispositivo
+     */
     private void sendBallToPeer(Model.Ball ball) {
+        // VERIFICACIÓN 1: ¿Hay conexión?
         if (!isConnected) {
-            System.out.println("⚠️ MasterController: No se puede enviar pelota - no conectado");
+            System.out.println("⚠️ MasterController: No se puede enviar pelota - NO CONECTADO");
+            System.out.println("   La pelota se pierde: " + ball);
             return;
         }
 
+        // VERIFICACIÓN 2: ¿La pelota es válida?
         if (ball == null) {
             System.out.println("⚠️ MasterController: Pelota nula, no se envía");
             return;
         }
 
-        System.out.println("📤 MasterController: Enviando pelota al peer: " + ball.toString());
+        System.out.println("\n📤 MasterController: ENVIANDO PELOTA AL PEER");
+        System.out.println("   Pelota: " + ball);
+        System.out.println("   Destino: " + peerHost + ":" + peerPort);
+        System.out.println("   Rol local: " + (isServer ? "SERVIDOR" : "CLIENTE"));
 
         // Crear mensaje con cabecera 0 (bola)
-        // Formato: [cabecera(1 byte)][x(4 bytes)][y(4 bytes)][speedX(4 bytes)][speedY(4 bytes)][size(4 bytes)]
-        byte[] ballData = new byte[25]; // 1 + 6*4 = 25 bytes
+        // Formato: [cabecera(1)][x(4)][y(4)][speedX(4)][speedY(4)][size(4)] = 25 bytes
+        byte[] ballData = new byte[25];
         ballData[0] = 0; // Cabecera: 0 para bola
 
         // Empaquetar datos de la pelota
@@ -338,24 +276,33 @@ public class MasterController {
         intToBytes(ball.getSpeedY(), ballData, 13);
         intToBytes(ball.getSize(), ballData, 17);
 
+        // VERIFICACIÓN 3: ¿Coms existe?
+        if (coms == null) {
+            System.err.println("❌ MasterController: Coms es NULL");
+            return;
+        }
+
         // Enviar a través de Coms
-        if (coms != null) {
-            coms.sendMessage(ballData);
-            System.out.println("   ✅ Mensaje enviado: " + ballData.length + " bytes");
+        boolean enviado = coms.sendMessage(ballData);
+
+        if (enviado) {
+            System.out.println("   ✅✅✅ Mensaje ENVIADO correctamente: " + ballData.length + " bytes");
+            System.out.println("   📊 Datos: x=" + ball.getX() + ", y=" + ball.getY() +
+                    ", vx=" + ball.getSpeedX() + ", vy=" + ball.getSpeedY() +
+                    ", size=" + ball.getSize());
         } else {
-            System.err.println("❌ MasterController: Coms es null");
+            System.err.println("   ❌❌❌ Error al ENVIAR mensaje");
         }
     }
 
-    // ==================== MÉTODOS PARA RECIBIR NOTIFICACIONES DE COMUNICACIONES ====================
+    // ==================== RECEPCIÓN DE EVENTOS DE COMUNICACIONES ====================
 
+    /**
+     * Callback cuando el servidor se inicia
+     */
     public void onServerStarted(boolean success, String message) {
         if (success) {
             System.out.println("✅ MasterController: Servidor iniciado correctamente");
-            this.isConnected = true;
-            if (model != null) {
-                model.setConnected(true);
-            }
         } else {
             System.err.println("❌ MasterController: Error al iniciar servidor: " + message);
             if (view != null) {
@@ -364,76 +311,100 @@ public class MasterController {
         }
     }
 
+    /**
+     * Callback cuando el cliente se conecta (tanto en servidor como en cliente)
+     */
     public void onClientConnected(boolean success, String message) {
         if (success) {
-            System.out.println("✅ MasterController: Cliente conectado correctamente");
+            System.out.println("\n✅✅✅ MasterController: CONEXIÓN ESTABLECIDA ✅✅✅");
             this.isConnected = true;
+
             if (model != null) {
                 model.setConnected(true);
                 model.setPeerAlive(true);
             }
+
+            if (view != null) {
+                view.showConnectionStatus(true);
+                view.showMessage("Conectado a " + peerHost + ":" + peerPort);
+            }
+
+            // Iniciar health checks
+            startHealthCheckTimer();
+
         } else {
-            System.err.println("❌ MasterController: Error al conectar cliente: " + message);
+            System.err.println("❌ MasterController: Error de conexión: " + message);
             if (view != null) {
                 view.showConnectionError("Error al conectar: " + message);
             }
         }
     }
 
+    /**
+     * MÉTODO CRÍTICO: Callback cuando se recibe un mensaje
+     */
     public void onMessageReceived(byte[] data) {
         if (data == null || data.length == 0) {
-            System.out.println("⚠️ MasterController: Mensaje recibido vacío");
+            System.out.println("⚠️ MasterController: Mensaje vacío recibido");
             return;
         }
 
         int header = data[0];
-        System.out.println("📩 MasterController: Mensaje RECIBIDO - Cabecera: " + header);
+        System.out.println("\n📩 MasterController: MENSAJE RECIBIDO - Cabecera: " + header);
 
         switch (header) {
             case 0: // Bola recibida
+                System.out.println("   🏀 Tipo: PELOTA");
                 handleBallReceived(data);
                 break;
 
             case 1: // Pregunta de health check
-                System.out.println("   → Health check QUESTION recibido");
+                System.out.println("   ❤️ Tipo: HEALTH CHECK QUESTION");
                 handleHealthCheckQuestion(data);
                 break;
 
             case 2: // Respuesta de health check
-                System.out.println("   → Health check RESPONSE recibido");
+                System.out.println("   ❤️ Tipo: HEALTH CHECK RESPONSE");
                 handleHealthCheckResponse(data);
                 break;
 
             default:
-                System.out.println("   → Cabecera desconocida: " + header);
+                System.out.println("   ❓ Tipo DESCONOCIDO: " + header);
         }
     }
 
+    /**
+     * Procesa una pelota recibida del otro dispositivo
+     */
     private void handleBallReceived(byte[] data) {
         if (data.length < 25) {
             System.err.println("❌ MasterController: Datos de pelota incompletos");
             return;
         }
 
-        // Desempaquetar datos de la pelota
+        // Desempaquetar datos
         int x = bytesToInt(data, 1);
         int y = bytesToInt(data, 5);
         int speedX = bytesToInt(data, 9);
         int speedY = bytesToInt(data, 13);
         int size = bytesToInt(data, 17);
 
-        System.out.println("   → Pelota recibida: (" + x + "," + y + ") vel=(" + speedX + "," + speedY + ") size=" + size);
+        System.out.println("   📦 Pelota recibida: (" + x + "," + y +
+                ") vel=(" + speedX + "," + speedY + ") size=" + size);
 
         // Crear pelota
         Model.Ball ball = new Model.Ball(x, y, speedX, speedY, size);
 
-        // Notificar al controller
-        if (controller != null) {
-            controller.receiveBallFromPeer(ball);
-            System.out.println("   ✅ Pelota entregada al Controller");
-        } else {
-            System.err.println("❌ MasterController: Controller es null");
+        // VERIFICACIÓN: ¿Controller existe?
+        if (controller == null) {
+            System.err.println("❌ MasterController: Controller es NULL, no se puede entregar pelota");
+            return;
         }
+
+        // Entregar al Controller del receptor
+        System.out.println("   → Entregando pelota al Controller");
+        controller.receiveBallFromPeer(ball);
+        System.out.println("   ✅ Pelota entregada al Controller");
     }
 
     private void handleHealthCheckQuestion(byte[] data) {
@@ -447,67 +418,64 @@ public class MasterController {
             coms.sendMessage(response);
         }
 
-        // Actualizar health channel
         if (healthChannel != null) {
             healthChannel.receiveHealthCheck();
         }
     }
 
     private void handleHealthCheckResponse(byte[] data) {
-        System.out.println("❤️ MasterController: Health check response procesado");
+        System.out.println("❤️ MasterController: Health check response recibido");
 
-        // Notificar al health channel
         if (healthChannel != null) {
             healthChannel.receiveHealthCheck();
         }
 
-        // Notificar al controller
         if (controller != null) {
             controller.receiveHealthCheckResponse();
         }
 
-        // Actualizar modelo
         if (model != null) {
             model.setPeerAlive(true);
         }
     }
 
+    /**
+     * Callback cuando se pierde la conexión
+     */
     public void onConnectionLost() {
         System.out.println("⚠️ MasterController: CONEXIÓN PERDIDA");
         this.isConnected = false;
 
-        // Actualizar modelo
+        if (healthCheckTimer != null) {
+            healthCheckTimer.cancel();
+            healthCheckTimer = null;
+        }
+
         if (model != null) {
             model.setConnected(false);
             model.setPeerAlive(false);
             model.resetHealthCheck();
         }
 
-        // Detener health checks
-        if (healthCheckTimer != null) {
-            healthCheckTimer.cancel();
-            healthCheckTimer = null;
-        }
-
-        // Notificar a la vista
         if (view != null) {
             view.showConnectionError("Conexión perdida");
+            view.showConnectionStatus(false);
         }
     }
 
+    /**
+     * Callback cuando hay timeout de health check
+     */
     public void onHealthCheckTimeout() {
         System.out.println("⚠️ MasterController: HEALTH CHECK TIMEOUT");
 
-        // El HealthChannel detectó timeout, hay que reiniciar la conexión
         if (isConnected) {
-            System.out.println("🔄 MasterController: Reiniciando conexión por timeout");
+            System.out.println("🔄 MasterController: Reiniciando conexión");
 
-            // Cerrar canal actual
             if (channel != null) {
                 channel.close();
             }
 
-            // Intentar reconectar según el rol
             if (isServer) {
                 if (serverConnector != null) {
                     serverConnector.restartServer();
@@ -518,6 +486,26 @@ public class MasterController {
                 }
             }
         }
+    }
+
+    // ==================== HEALTH CHECKS ====================
+
+    private void startHealthCheckTimer() {
+        if (healthCheckTimer != null) {
+            healthCheckTimer.cancel();
+        }
+
+        healthCheckTimer = new Timer();
+        healthCheckTimer.scheduleAtFixedRate(new TimerTask() {
+            @Override
+            public void run() {
+                if (isConnected && healthChannel != null) {
+                    healthChannel.sendHealthCheck();
+                }
+            }
+        }, HEALTH_CHECK_INTERVAL, HEALTH_CHECK_INTERVAL);
+
+        System.out.println("❤️ MasterController: HealthCheck timer iniciado");
     }
 
     // ==================== MÉTODOS UTILITARIOS ====================
@@ -538,51 +526,12 @@ public class MasterController {
 
     // ==================== GETTERS ====================
 
-    public boolean isServer() {
-        return isServer;
-    }
-
-    public boolean isConnected() {
-        return isConnected;
-    }
-
-    public String getPeerHost() {
-        return peerHost;
-    }
-
-    public int getPeerPort() {
-        return peerPort;
-    }
-
-    public Model getModel() {
-        return model;
-    }
-
-    public Controller getController() {
-        return controller;
-    }
-
-    public View getView() {
-        return view;
-    }
-
-    public Coms getComs() {
-        return coms;
-    }
-
-    public Channel getChannel() {
-        return channel;
-    }
-
-    public HealthChannel getHealthChannel() {
-        return healthChannel;
-    }
-
-    public ServerConnector getServerConnector() {
-        return serverConnector;
-    }
-
-    public ClientConnector getClientConnector() {
-        return clientConnector;
-    }
+    public Model getModel() { return model; }
+    public Controller getController() { return controller; }
+    public View getView() { return view; }
+    public Coms getComs() { return coms; }
+    public Channel getChannel() { return channel; }
+    public HealthChannel getHealthChannel() { return healthChannel; }
+    public boolean isConnected() { return isConnected; }
+    public boolean isServer() { return isServer; }
 }

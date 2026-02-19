@@ -34,11 +34,14 @@ public class Coms {
         this.messagesSent = 0;
         this.messagesReceived = 0;
         this.messagesFailed = 0;
+
+        System.out.println("📡 Coms: CREADO");
     }
 
-    // Método para establecer la referencia al Channel (inyección de dependencia)
+    // Método para establecer la referencia al Channel
     public void setChannel(Channel channel) {
         this.channel = channel;
+        System.out.println("📡 Coms: Channel CONECTADO");
     }
 
     // ==================== MÉTODOS DE INICIO/PARADA ====================
@@ -48,14 +51,14 @@ public class Coms {
             running = true;
             startSenderThread();
             startReceiverThread();
-            System.out.println("Coms: Sistema de comunicaciones iniciado");
+            System.out.println("📡 Coms: Sistema de comunicaciones INICIADO");
         }
     }
 
     public void stop() {
+        System.out.println("📡 Coms: Deteniendo comunicaciones...");
         running = false;
 
-        // Interrumpir hilos
         if (senderThread != null) {
             senderThread.interrupt();
         }
@@ -63,11 +66,10 @@ public class Coms {
             receiverThread.interrupt();
         }
 
-        // Vaciar colas
         outgoingQueue.clear();
         incomingQueue.clear();
 
-        System.out.println("Coms: Sistema de comunicaciones detenido");
+        System.out.println("📡 Coms: Comunicaciones DETENIDAS");
     }
 
     private void startSenderThread() {
@@ -79,6 +81,7 @@ public class Coms {
         }, "Coms-Sender");
         senderThread.setDaemon(true);
         senderThread.start();
+        System.out.println("📡 Coms: Hilo de envío INICIADO");
     }
 
     private void startReceiverThread() {
@@ -90,50 +93,65 @@ public class Coms {
         }, "Coms-Receiver");
         receiverThread.setDaemon(true);
         receiverThread.start();
+        System.out.println("📡 Coms: Hilo de recepción INICIADO");
     }
 
     // ==================== PROCESAMIENTO DE MENSAJES SALIENTES ====================
 
     private void processOutgoingMessages() {
+        System.out.println("📡 Coms: Hilo de envío EJECUTÁNDOSE");
+
         while (running) {
             try {
-                // Tomar mensaje de la cola de salida (esperar hasta 1 segundo)
-                byte[] message = outgoingQueue.poll(1000, TimeUnit.MILLISECONDS);
+                // Tomar mensaje de la cola de salida (esperar hasta 100ms)
+                byte[] message = outgoingQueue.poll(100, TimeUnit.MILLISECONDS);
 
-                if (message != null && channel != null && channel.isConnected()) {
-                    // Enviar mensaje a través del channel
-                    boolean sent = channel.sendMessage(message);
+                if (message != null) {
+                    // Verificar que el channel existe y está conectado
+                    if (channel != null && channel.isConnected()) {
+                        System.out.println("📡 Coms: Enviando mensaje (" + message.length + " bytes)");
 
-                    if (sent) {
-                        messagesSent++;
-                        System.out.println("Coms: Mensaje enviado correctamente. Total: " + messagesSent);
+                        // Enviar mensaje a través del channel
+                        boolean sent = channel.sendMessage(message);
+
+                        if (sent) {
+                            messagesSent++;
+                            System.out.println("   ✅ Mensaje ENVIADO correctamente. Total enviados: " + messagesSent);
+                        } else {
+                            messagesFailed++;
+                            System.err.println("   ❌ Error al ENVIAR mensaje. Fallos: " + messagesFailed);
+
+                            // Reintentar o notificar fallo
+                            handleSendFailure(message);
+                        }
                     } else {
+                        System.err.println("📡 Coms: Channel NO DISPONIBLE o desconectado - mensaje perdido");
                         messagesFailed++;
-                        System.out.println("Coms: Error al enviar mensaje. Fallos: " + messagesFailed);
-
-                        // Reintentar o notificar fallo
-                        handleSendFailure(message);
                     }
                 }
             } catch (InterruptedException e) {
+                System.out.println("📡 Coms: Hilo de envío INTERRUMPIDO");
                 Thread.currentThread().interrupt();
                 break;
+            } catch (Exception e) {
+                System.err.println("📡 Coms: Error en hilo de envío: " + e.getMessage());
+                e.printStackTrace();
             }
         }
+
+        System.out.println("📡 Coms: Hilo de envío TERMINADO");
     }
 
     private void handleSendFailure(byte[] message) {
-        // Aquí se podría implementar lógica de reintento
-        // Por ahora, notificamos al MasterController
-        if (masterController != null) {
-            // Podríamos crear un método específico para notificar fallos de envío
-            // masterController.onSendFailure(message);
-        }
+        // Opcional: Implementar lógica de reintento
+        System.out.println("📡 Coms: Mensaje fallido - se podría reintentar");
     }
 
     // ==================== PROCESAMIENTO DE MENSAJES ENTRANTES ====================
 
     private void processIncomingMessages() {
+        System.out.println("📡 Coms: Hilo de recepción EJECUTÁNDOSE");
+
         while (running) {
             try {
                 if (channel != null && channel.isConnected()) {
@@ -141,14 +159,26 @@ public class Coms {
                     byte[] message = channel.receiveMessage();
 
                     if (message != null) {
-                        // Poner en cola de entrada para procesamiento
-                        incomingQueue.offer(message);
+                        // Mensaje recibido
                         messagesReceived++;
 
-                        // Procesar inmediatamente (o podríamos tener otro hilo para procesamiento)
-                        processReceivedMessage(message);
+                        System.out.println("\n📡 Coms: MENSAJE RECIBIDO (" + message.length + " bytes)");
+                        System.out.println("   Total recibidos: " + messagesReceived);
 
-                        System.out.println("Coms: Mensaje recibido. Total: " + messagesReceived);
+                        // Mostrar cabecera para depuración
+                        if (message.length > 0) {
+                            int header = message[0];
+                            String tipo = switch (header) {
+                                case 0 -> "PELOTA";
+                                case 1 -> "HEALTH QUESTION";
+                                case 2 -> "HEALTH RESPONSE";
+                                default -> "DESCONOCIDO";
+                            };
+                            System.out.println("   Tipo: " + tipo + " (cabecera " + header + ")");
+                        }
+
+                        // Procesar el mensaje inmediatamente
+                        processReceivedMessage(message);
                     } else {
                         // Pequeña pausa si no hay mensajes
                         Thread.sleep(10);
@@ -158,39 +188,34 @@ public class Coms {
                     Thread.sleep(100);
                 }
             } catch (InterruptedException e) {
+                System.out.println("📡 Coms: Hilo de recepción INTERRUMPIDO");
                 Thread.currentThread().interrupt();
                 break;
+            } catch (Exception e) {
+                System.err.println("📡 Coms: Error en hilo de recepción: " + e.getMessage());
+                e.printStackTrace();
             }
         }
+
+        System.out.println("📡 Coms: Hilo de recepción TERMINADO");
     }
 
     private void processReceivedMessage(byte[] message) {
-        // Verificar que el mensaje no sea nulo y tenga al menos la cabecera
+        // Verificar que el mensaje no sea nulo
         if (message == null || message.length == 0) {
-            System.out.println("Coms: Mensaje recibido vacío");
+            System.out.println("📡 Coms: Mensaje vacío ignorado");
+            return;
+        }
+
+        // Verificar que MasterController existe
+        if (masterController == null) {
+            System.err.println("📡 Coms: MasterController es NULL - mensaje perdido");
             return;
         }
 
         // Notificar al MasterController
-        if (masterController != null) {
-            masterController.onMessageReceived(message);
-        }
-
-        // Log del tipo de mensaje según cabecera
-        int header = message[0];
-        switch (header) {
-            case 0:
-                System.out.println("Coms: Mensaje tipo BOLA recibido, tamaño: " + message.length);
-                break;
-            case 1:
-                System.out.println("Coms: Mensaje tipo HEALTH_CHECK_PREGUNTA recibido");
-                break;
-            case 2:
-                System.out.println("Coms: Mensaje tipo HEALTH_CHECK_RESPUESTA recibido");
-                break;
-            default:
-                System.out.println("Coms: Mensaje tipo DESCONOCIDO recibido, cabecera: " + header);
-        }
+        System.out.println("📡 Coms: Entregando mensaje a MasterController");
+        masterController.onMessageReceived(message);
     }
 
     // ==================== MÉTODOS PÚBLICOS PARA ENVÍO ====================
@@ -202,17 +227,23 @@ public class Coms {
      */
     public boolean sendMessage(byte[] message) {
         if (message == null || message.length == 0) {
-            System.out.println("Coms: Intento de enviar mensaje vacío");
+            System.err.println("📡 Coms: Intento de enviar mensaje VACÍO");
             return false;
         }
 
         if (!running) {
-            System.out.println("Coms: No se puede enviar mensaje, sistema detenido");
+            System.err.println("📡 Coms: No se puede enviar mensaje - sistema DETENIDO");
             return false;
         }
 
-        if (channel == null || !channel.isConnected()) {
-            System.out.println("Coms: No se puede enviar mensaje, canal no conectado");
+        if (channel == null) {
+            System.err.println("📡 Coms: No se puede enviar mensaje - channel NULL");
+            messagesFailed++;
+            return false;
+        }
+
+        if (!channel.isConnected()) {
+            System.err.println("📡 Coms: No se puede enviar mensaje - channel DESCONECTADO");
             messagesFailed++;
             return false;
         }
@@ -221,9 +252,10 @@ public class Coms {
         boolean queued = outgoingQueue.offer(message);
 
         if (queued) {
-            System.out.println("Coms: Mensaje encolado para envío. Tamaño: " + message.length + " bytes");
+            System.out.println("📡 Coms: Mensaje ENCOLADO para envío. Tamaño: " + message.length + " bytes");
+            System.out.println("   Cola actual: " + outgoingQueue.size() + " mensajes");
         } else {
-            System.out.println("Coms: Error al encolar mensaje (cola llena)");
+            System.err.println("📡 Coms: Error al ENCOLAR mensaje (cola llena)");
             messagesFailed++;
         }
 
@@ -243,19 +275,20 @@ public class Coms {
         }
 
         // Para mensajes prioritarios, intentamos enviar directamente
-        // sin pasar por la cola (útil para health checks)
         try {
+            System.out.println("📡 Coms: Enviando mensaje PRIORITARIO");
             boolean sent = channel.sendMessage(message);
+
             if (sent) {
                 messagesSent++;
-                System.out.println("Coms: Mensaje prioritario enviado");
+                System.out.println("   ✅ Mensaje prioritario ENVIADO");
             } else {
                 messagesFailed++;
-                System.out.println("Coms: Error al enviar mensaje prioritario");
+                System.err.println("   ❌ Error al enviar mensaje prioritario");
             }
             return sent;
         } catch (Exception e) {
-            System.out.println("Coms: Excepción en envío prioritario: " + e.getMessage());
+            System.err.println("📡 Coms: Excepción en envío prioritario: " + e.getMessage());
             messagesFailed++;
             return false;
         }
@@ -284,7 +317,7 @@ public class Coms {
     }
 
     public String getStats() {
-        return String.format("Coms Stats - Enviados: %d, Recibidos: %d, Fallos: %d, Cola: %d",
+        return String.format("📊 Coms Stats - Enviados: %d, Recibidos: %d, Fallos: %d, Cola: %d",
                 messagesSent, messagesReceived, messagesFailed, outgoingQueue.size());
     }
 
@@ -294,10 +327,11 @@ public class Coms {
      * Notifica que la conexión se ha perdido
      */
     public void onConnectionLost() {
-        System.out.println("Coms: Notificada pérdida de conexión");
+        System.out.println("📡 Coms: ⚠️ CONEXIÓN PERDIDA");
 
         // Vaciar colas
         outgoingQueue.clear();
+        System.out.println("📡 Coms: Colas vaciadas");
 
         // Notificar al MasterController
         if (masterController != null) {
@@ -309,15 +343,17 @@ public class Coms {
      * Notifica que se ha establecido una nueva conexión
      */
     public void onConnectionEstablished() {
-        System.out.println("Coms: Conexión establecida");
+        System.out.println("\n📡 Coms: ✅ CONEXIÓN ESTABLECIDA");
 
-        // Reiniciar estadísticas
+        // Reiniciar estadísticas de fallos
         messagesFailed = 0;
 
         // Asegurar que el sistema está corriendo
         if (!running) {
             start();
         }
+
+        System.out.println("📡 Coms: Listo para enviar/recibir mensajes");
     }
 
     // ==================== MÉTODOS DE UTILIDAD ====================

@@ -22,38 +22,32 @@ public class Controller implements Observer {
     private boolean isRunning;
     private boolean isServerMode;
 
-    // Referencia al MasterController (ahora tipada correctamente)
+    // Referencia al MasterController
     private MasterController masterController;
 
     // Estadísticas
     private int gameLoopIterations = 0;
-    private long lastDebugTime = System.currentTimeMillis();
 
     public Controller(Model model, View view) {
         this.model = model;
         this.view = view;
-        this.isRunning = true; // CRÍTICO: Debe ser true para que el gameLoop funcione
+        this.isRunning = true;
 
-        // Registrar el controller como observador del modelo
         model.addObserver(this);
-
-        // Inicializar la vista
         view.setController(this);
 
-        System.out.println("🎮 Controller: INICIALIZADO - isRunning=" + isRunning);
+        System.out.println("🎮 Controller: INICIALIZADO");
     }
 
     /**
-     * NUEVO MÉTODO: Establece la referencia al MasterController
-     * ¡ESTE MÉTODO ES CRÍTICO PARA LA COMUNICACIÓN!
+     * Establece la referencia al MasterController
      */
     public void setMasterController(MasterController masterController) {
         this.masterController = masterController;
-        System.out.println("🎮 Controller: MasterController CONECTADO - " +
-                (masterController != null ? "OK" : "NULL"));
+        System.out.println("🎮 Controller: MasterController CONECTADO");
     }
 
-    // ==================== MÉTODOS DE INICIALIZACIÓN Y CONTROL ====================
+    // ==================== MÉTODOS DE INICIALIZACIÓN ====================
 
     public void startApplication(boolean asServer) {
         this.isServerMode = asServer;
@@ -62,35 +56,27 @@ public class Controller implements Observer {
         System.out.println("🎮 Controller: INICIANDO APLICACIÓN en modo " +
                 (asServer ? "SERVIDOR" : "CLIENTE"));
 
-        // Iniciar la interfaz gráfica
         view.createAndShowGUI();
 
-        // PEQUEÑA PAUSA PARA QUE LA GUI SE INICIALICE
         try {
             Thread.sleep(500);
         } catch (InterruptedException e) {
             e.printStackTrace();
         }
 
-        // Iniciar el timer del juego
         startGameLoop();
 
-        // Notificar al modelo que la aplicación ha iniciado
         model.setConnected(false);
         model.setPeerAlive(false);
 
-        System.out.println("🎮 Controller: Aplicación iniciada correctamente");
+        System.out.println("🎮 Controller: Aplicación iniciada");
     }
 
-    /**
-     * MÉTODO CRÍTICO: Inicia el gameLoop que mueve las pelotas
-     */
     private void startGameLoop() {
-        System.out.println("🔥🔥🔥 Controller: INICIANDO GAMELOOP con intervalo " + GAME_SPEED + "ms 🔥🔥🔥");
+        System.out.println("🔥 Controller: INICIANDO GAMELOOP");
 
         if (gameTimer != null) {
             gameTimer.cancel();
-            gameTimer = null;
         }
 
         gameTimer = new Timer();
@@ -102,67 +88,87 @@ public class Controller implements Observer {
                 iteration++;
                 gameLoopIterations++;
 
-                // Mostrar debug cada 10 iteraciones (500ms)
-                if (iteration % 10 == 0) {
-                    System.out.println("🔄 Controller: GAMELOOP #" + iteration +
-                            " | isRunning=" + isRunning +
-                            " | Pelotas=" + model.getBalls().size());
-                }
-
                 if (isRunning) {
                     try {
-                        // CRÍTICO: Llamar a moveBalls() en CADA iteración
-                        int ballCount = model.getBalls().size();
-
-                        if (ballCount > 0) {
-                            if (iteration % 10 == 0) {
-                                System.out.println("   🏀 Moviendo " + ballCount + " pelotas...");
-                            }
-
-                            // ¡ESTA ES LA LÍNEA MÁS IMPORTANTE!
+                        if (model.getBalls().size() > 0) {
                             model.moveBalls();
                         }
 
-                        // Verificar health check timeout
                         if (model.isHealthCheckTimeout()) {
                             handleHealthCheckTimeout();
                         }
 
-                        // Limpiar pelotas fuera de bordes cada 20 iteraciones
-                        if (iteration % 20 == 0) {
-                            removeBallsOutOfBounds();
-                        }
-
                     } catch (Exception e) {
-                        System.err.println("❌ Controller: ERROR en GameLoop: " + e.getMessage());
-                        e.printStackTrace();
+                        System.err.println("❌ Controller: Error en GameLoop: " + e.getMessage());
                     }
                 }
             }
         }, 0, GAME_SPEED);
-
-        System.out.println("✅ Controller: GameLoop iniciado correctamente");
     }
 
-    public void stopApplication() {
-        System.out.println("Controller: Deteniendo aplicación...");
-        isRunning = false;
+    // ==================== MÉTODOS PARA CONEXIÓN ENTRE DISPOSITIVOS ====================
 
-        if (gameTimer != null) {
-            gameTimer.cancel();
-            gameTimer = null;
+    /**
+     * Inicia como servidor en el puerto especificado
+     * AHORA LIMPIA LAS PELOTAS ANTES DE CAMBIAR DE ROL
+     */
+    public void startAsServer(int port) {
+        System.out.println("\n🎮🔴 Controller: INICIANDO COMO SERVIDOR en puerto " + port);
+
+        // 🟢🟢🟢 NUEVO: Limpiar pelotas antes de cambiar rol 🟢🟢🟢
+        int ballCount = model.getBalls().size();
+        if (ballCount > 0) {
+            System.out.println("   ⚠️ Limpiando " + ballCount + " pelotas existentes antes de cambiar a SERVIDOR");
+            removeAllBalls();
         }
 
-        // Eliminar todas las pelotas
-        removeAllBalls();
+        this.isServerMode = true;
+        model.setServer(true);
 
-        // Notificar al MasterController que la aplicación se detiene
-        notifyMasterController("APPLICATION_STOPPED", null);
+        notifyMasterController("START_SERVER", new ConnectionInfo("0.0.0.0", port));
 
-        System.out.println("Controller: Aplicación detenida");
+        view.showMessage("Servidor iniciado en puerto " + port);
+        view.showRole("Servidor");
     }
 
-    // ==================== MÉTODOS PARA GESTIÓN DE PELOTAS ====================
+    /**
+     * Conecta como cliente a un servidor remoto
+     * AHORA LIMPIA LAS PELOTAS ANTES DE CAMBIAR DE ROL
+     */
+    public void connectToServer(String host, int port) {
+        System.out.println("\n🎮🔵 Controller: CONECTANDO COMO CLIENTE a " + host + ":" + port);
+
+        // 🟢🟢🟢 NUEVO: Limpiar pelotas antes de cambiar rol 🟢🟢🟢
+        int ballCount = model.getBalls().size();
+        if (ballCount > 0) {
+            System.out.println("   ⚠️ Limpiando " + ballCount + " pelotas existentes antes de cambiar a CLIENTE");
+            removeAllBalls();
+        }
+
+        this.isServerMode = false;
+        model.setServer(false);
+
+        if (host == null || host.trim().isEmpty()) {
+            view.showConnectionError("La IP del servidor no puede estar vacía");
+            return;
+        }
+
+        notifyMasterController("CONNECT_TO_SERVER", new ConnectionInfo(host, port));
+
+        view.showMessage("Conectando a " + host + ":" + port + "...");
+        view.showRole("Cliente");
+    }
+
+    public void disconnectFromPeer() {
+        System.out.println("Controller: Desconectando del peer");
+        model.setConnected(false);
+        model.setPeerAlive(false);
+        notifyMasterController("DISCONNECT", null);
+        view.showConnectionStatus(false);
+        view.showMessage("Desconectado");
+    }
+
+    // ==================== MÉTODOS DE GESTIÓN DE PELOTAS ====================
 
     public void generateNewBall() {
         System.out.println("\n🎯 Controller: GENERANDO NUEVA PELOTA");
@@ -170,54 +176,17 @@ public class Controller implements Observer {
         notifyMasterController("BALL_GENERATED", null);
     }
 
-    /**
-     * Método de prueba para generar una pelota con movimiento garantizado
-     */
-    public void generateTestBall() {
-        System.out.println("\n🧪 Controller: GENERANDO PELOTA DE PRUEBA");
-        Model.Ball testBall = new Model.Ball(400, 300, 5, 3, 30);
-        model.addBall(testBall);
-        notifyMasterController("BALL_GENERATED", null);
-    }
-
-    /**
-     * Elimina una pelota específica del modelo
-     */
     public void removeBall(Model.Ball ball) {
-        if (ball == null) {
-            System.out.println("Controller: Intento de eliminar pelota nula");
-            return;
-        }
+        if (ball == null) return;
 
-        if (!model.getBalls().contains(ball)) {
-            System.out.println("Controller: La pelota no existe en el modelo");
-            return;
-        }
-
-        System.out.println("Controller: Eliminando pelota - " + ball.toString());
-        model.removeBall(ball);
-        notifyMasterController("BALL_REMOVED", ball);
-    }
-
-    /**
-     * Elimina una pelota por su índice
-     */
-    public void removeBallAtIndex(int index) {
-        try {
-            List<Model.Ball> balls = model.getBalls();
-            if (index >= 0 && index < balls.size()) {
-                Model.Ball ball = balls.get(index);
-                removeBall(ball);
-            } else {
-                System.out.println("Controller: Índice de pelota inválido: " + index);
-            }
-        } catch (Exception e) {
-            System.out.println("Controller: Error al eliminar pelota: " + e.getMessage());
+        if (model.getBalls().contains(ball)) {
+            model.removeBall(ball);
+            notifyMasterController("BALL_REMOVED", ball);
         }
     }
 
     /**
-     * Elimina todas las pelotas
+     * ELIMINA TODAS LAS PELOTAS (útil al cambiar de rol)
      */
     public void removeAllBalls() {
         List<Model.Ball> balls = new ArrayList<>(model.getBalls());
@@ -228,28 +197,8 @@ public class Controller implements Observer {
         }
 
         if (count > 0) {
-            System.out.println("Controller: " + count + " pelotas eliminadas");
+            System.out.println("   🧹 Controller: " + count + " pelotas eliminadas");
             notifyMasterController("BALLS_REMOVED_ALL", count);
-        }
-    }
-
-    /**
-     * Elimina pelotas fuera de los límites
-     */
-    public void removeBallsOutOfBounds() {
-        List<Model.Ball> balls = new ArrayList<>(model.getBalls());
-        int removed = 0;
-
-        for (Model.Ball ball : balls) {
-            if (ball.getX() < -100 || ball.getX() > model.getWidth() + 100 ||
-                    ball.getY() < -100 || ball.getY() > model.getHeight() + 100) {
-                model.removeBall(ball);
-                removed++;
-            }
-        }
-
-        if (removed > 0) {
-            System.out.println("Controller: " + removed + " pelotas fuera de bordes eliminadas");
         }
     }
 
@@ -257,38 +206,10 @@ public class Controller implements Observer {
         return model.getBalls().size();
     }
 
-    // ==================== MÉTODOS PARA CONTROL DE CONEXIÓN ====================
-
-    /**
-     * MÉTODO CRÍTICO: Inicia la conexión con el peer
-     * Este método es llamado desde Main cuando hay --connect
-     */
-    public void connectToPeer(String host, int port) {
-        System.out.println("🔌 Controller: CONECTANDO A PEER " + host + ":" + port);
-
-        if (isServerMode) {
-            // Como servidor, esperamos conexiones
-            System.out.println("   → Modo servidor: iniciando servidor");
-            notifyMasterController("START_SERVER", new ConnectionInfo(host, port));
-        } else {
-            // Como cliente, iniciamos conexión
-            System.out.println("   → Modo cliente: conectando a servidor");
-            notifyMasterController("CONNECT_TO_SERVER", new ConnectionInfo(host, port));
-        }
-    }
-
-    public void disconnectFromPeer() {
-        System.out.println("Controller: Desconectando del peer");
-        model.setConnected(false);
-        model.setPeerAlive(false);
-        notifyMasterController("DISCONNECT", null);
-        view.showConnectionStatus(false);
-    }
-
     // ==================== MÉTODOS DE HEALTH CHANNEL ====================
 
     private void handleHealthCheckTimeout() {
-        System.out.println("Controller: HEALTH CHECK TIMEOUT");
+        System.out.println("⚠️ Controller: HEALTH CHECK TIMEOUT");
         model.resetHealthCheck();
         model.setPeerAlive(false);
         model.setConnected(false);
@@ -298,138 +219,114 @@ public class Controller implements Observer {
     }
 
     public void sendHealthCheck() {
-        System.out.println("Controller: Enviando health check");
         model.setHealthCheckPending(true);
         notifyMasterController("HEALTH_CHECK_REQUEST", null);
     }
 
     public void receiveHealthCheckResponse() {
-        System.out.println("Controller: Health check response recibido");
         model.setHealthCheckPending(false);
         model.setPeerAlive(true);
         view.showConnectionStatus(true);
     }
 
-    // ==================== MÉTODOS PARA RECIBIR PELOTAS DEL PEER ====================
+    // ==================== RECEPCIÓN DE PELOTAS DEL PEER ====================
 
+    /**
+     * MÉTODO CRÍTICO: Recibe una pelota del otro dispositivo
+     */
     public void receiveBallFromPeer(Model.Ball ball) {
         if (ball == null) {
-            System.out.println("Controller: Intento de recibir pelota nula del peer");
+            System.out.println("❌ Controller: Intento de recibir pelota nula");
             return;
         }
 
-        System.out.println("📦 Controller: Recibiendo pelota del peer - " + ball.toString());
+        System.out.println("\n📦 Controller: RECIBIENDO PELOTA DEL PEER");
+        System.out.println("   Pelota: " + ball);
+        System.out.println("   Rol actual: " + (isServerMode ? "SERVIDOR" : "CLIENTE"));
 
-        // Ajustar la posición de la pelota según el lado de entrada
+        // Ajustar la posición según el rol (DÓNDE APARECE)
         if (isServerMode) {
-            // Servidor recibe pelota por borde izquierdo
+            // 🔴 SERVIDOR: Las pelotas del cliente APARECEN por borde IZQUIERDO
             ball.setX(model.LEFT_BORDER + 1);
-            System.out.println("   → Pelota posicionada en borde izquierdo (servidor)");
+            System.out.println("   → Aparece en borde IZQUIERDO (servidor)");
         } else {
-            // Cliente recibe pelota por borde derecho
+            // 🔵 CLIENTE: Las pelotas del servidor APARECEN por borde DERECHO
             ball.setX(model.RIGHT_BORDER - ball.getSize() - 1);
-            System.out.println("   → Pelota posicionada en borde derecho (cliente)");
+            System.out.println("   → Aparece en borde DERECHO (cliente)");
         }
 
+        // Asegurar que la pelota está dentro de los límites verticales
+        if (ball.getY() < model.TOP_BORDER) ball.setY(model.TOP_BORDER + 1);
+        if (ball.getY() > model.BOTTOM_BORDER - ball.getSize())
+            ball.setY(model.BOTTOM_BORDER - ball.getSize() - 1);
+
+        // Añadir la pelota al modelo
         model.addBall(ball);
-        view.showMessage("Ball received from peer");
+        view.showMessage("Pelota recibida del peer");
+
+        System.out.println("   ✅ Pelota añadida al modelo. Total: " + model.getBalls().size());
     }
 
-    // ==================== MANEJADORES DE PASO DE PELOTAS ====================
+    // ==================== NOTIFICACIONES AL MASTERCONTROLLER ====================
 
-    private void handleBallPassedToClient() {
-        if (!model.getBalls().isEmpty()) {
-            // Buscar la pelota que está en el borde derecho
-            for (Model.Ball ball : model.getBalls()) {
-                if (ball.getX() >= model.RIGHT_BORDER - ball.getSize() - 5) {
-                    System.out.println("🔄 Controller: Pelota pasando al CLIENTE - " + ball.toString());
-                    notifyMasterController("BALL_TO_CLIENT", ball);
-                    model.removeBall(ball);
-                    break;
-                }
-            }
-        }
-    }
-
-    private void handleBallPassedToServer() {
-        if (!model.getBalls().isEmpty()) {
-            // Buscar la pelota que está en el borde izquierdo
-            for (Model.Ball ball : model.getBalls()) {
-                if (ball.getX() <= model.LEFT_BORDER + 5) {
-                    System.out.println("🔄 Controller: Pelota pasando al SERVIDOR - " + ball.toString());
-                    notifyMasterController("BALL_TO_SERVER", ball);
-                    model.removeBall(ball);
-                    break;
-                }
-            }
-        }
-    }
-
-    // ==================== MÉTODO DE NOTIFICACIÓN AL MASTERCONTROLLER ====================
-
-    /**
-     * MÉTODO CRÍTICO: Envía notificaciones al MasterController
-     * Ahora verifica que masterController no sea null antes de enviar
-     */
     private void notifyMasterController(String action, Object data) {
-        System.out.println("Controller -> MasterController: " + action +
-                (data != null ? " - " + data : ""));
+        System.out.println("Controller → MasterController: " + action);
 
-        // ¡ESTA ES LA LÍNEA CRÍTICA PARA LA COMUNICACIÓN!
         if (masterController != null) {
             masterController.handleControllerAction(action, data);
-            System.out.println("   ✅ Notificación enviada a MasterController");
         } else {
-            System.out.println("   ⚠️ MasterController es NULL - notificación perdida");
+            System.out.println("   ⚠️ MasterController es NULL");
         }
     }
 
-    // ==================== MÉTODOS DE CALLBACK DESDE LA VISTA ====================
+    // ==================== CALLBACKS DE LA VISTA ====================
 
     public void onViewReady() {
         System.out.println("Controller: Vista lista");
-        view.showMessage(isServerMode ? "Server mode ready" : "Client mode ready");
+        view.showMessage("Selecciona modo (Servidor/Cliente) y puerto");
     }
 
     public void onConnectButtonClicked(String host, int port) {
-        System.out.println("Controller: Botón CONECTAR pulsado - " + host + ":" + port);
-        connectToPeer(host, port);
+        connectToServer(host, port);
     }
 
     public void onDisconnectButtonClicked() {
-        System.out.println("Controller: Botón DESCONECTAR pulsado");
         disconnectFromPeer();
     }
 
     public void onGenerateBallButtonClicked() {
-        System.out.println("Controller: Botón GENERAR PELOTA pulsado");
         generateNewBall();
     }
 
     public void onExitButtonClicked() {
-        System.out.println("Controller: Botón SALIR pulsado");
         stopApplication();
         System.exit(0);
     }
 
-    // ==================== IMPLEMENTACIÓN DE OBSERVER ====================
+    public void stopApplication() {
+        isRunning = false;
+        if (gameTimer != null) {
+            gameTimer.cancel();
+        }
+        removeAllBalls();
+        notifyMasterController("APPLICATION_STOPPED", null);
+    }
+
+    // ==================== OBSERVER - RECIBE NOTIFICACIONES DEL MODEL ====================
 
     @Override
     public void update(Observable o, Object arg) {
         if (arg instanceof String) {
             String notification = (String) arg;
-            System.out.println("📨 Controller: NOTIFICACIÓN del Model - " + notification);
 
             switch (notification) {
                 case "BALL_ADDED":
-                    System.out.println("   → Actualizando vista - pelota añadida (total: " +
-                            getBallCount() + ")");
+                    System.out.println("📨 Controller: Notificación - PELOTA AÑADIDA");
                     view.refreshBallDisplay();
                     break;
 
                 case "BALL_REMOVED":
-                    System.out.println("   → Actualizando vista - pelota eliminada (total: " +
-                            getBallCount() + ")");
+                    System.out.println("📨 Controller: Notificación - PELOTA ELIMINADA");
                     view.refreshBallDisplay();
                     break;
 
@@ -438,14 +335,15 @@ public class Controller implements Observer {
                     view.refreshBallDisplay();
                     break;
 
+                // ===== NOTIFICACIONES CRÍTICAS DE TRANSFERENCIA =====
                 case "BALL_PASSED_TO_CLIENT":
-                    System.out.println("   → PROCESANDO paso de pelota al cliente");
+                    System.out.println("\n🔄 Controller: NOTIFICACIÓN - Pelota PASANDO AL CLIENTE");
                     handleBallPassedToClient();
                     view.refreshBallDisplay();
                     break;
 
                 case "BALL_PASSED_TO_SERVER":
-                    System.out.println("   → PROCESANDO paso de pelota al servidor");
+                    System.out.println("\n🔄 Controller: NOTIFICACIÓN - Pelota PASANDO AL SERVIDOR");
                     handleBallPassedToServer();
                     view.refreshBallDisplay();
                     break;
@@ -458,6 +356,10 @@ public class Controller implements Observer {
                     view.showPeerStatus(model.isPeerAlive());
                     break;
 
+                case "ROLE_CHANGED":
+                    view.showRole(model.isServer() ? "Servidor" : "Cliente");
+                    break;
+
                 case "HEALTH_STATUS_CHANGED":
                     view.showHealthCheckStatus(model.isHealthCheckPending() ?
                             "En progreso..." : "Completado");
@@ -467,13 +369,75 @@ public class Controller implements Observer {
                     view.showHealthCheckStatus("Reset");
                     break;
 
-                case "ROLE_CHANGED":
-                    view.showRole(model.isServer() ? "Server" : "Client");
-                    break;
-
                 default:
-                    System.out.println("Controller: Notificación desconocida: " + notification);
+                    System.out.println("📨 Controller: Notificación desconocida: " + notification);
             }
+        }
+    }
+
+    // ==================== MANEJO DE TRANSFERENCIA DE PELOTAS ====================
+
+    /**
+     * Maneja cuando una pelota pasa al CLIENTE (desde el servidor)
+     */
+    private void handleBallPassedToClient() {
+        System.out.println("🔴 Controller: Buscando pelota para enviar al CLIENTE");
+
+        // Buscar la pelota que está en el borde derecho (la que debe transferirse)
+        List<Model.Ball> balls = model.getBalls();
+        Model.Ball ballToSend = null;
+
+        for (Model.Ball ball : balls) {
+            if (ball.getX() >= model.RIGHT_BORDER - ball.getSize() - 5) {
+                ballToSend = ball;
+                break;
+            }
+        }
+
+        if (ballToSend != null) {
+            System.out.println("   → Pelota ENCONTRADA en borde derecho: " + ballToSend);
+            System.out.println("   → Notificando a MasterController para enviar al CLIENTE");
+
+            // Notificar al MasterController para que envíe la pelota
+            notifyMasterController("BALL_TO_CLIENT", ballToSend);
+
+            // Eliminar la pelota del modelo local (ya se transfirió)
+            model.removeBall(ballToSend);
+            System.out.println("   → Pelota ELIMINADA del modelo local");
+        } else {
+            System.out.println("   ⚠️ No se encontró pelota en borde derecho");
+        }
+    }
+
+    /**
+     * Maneja cuando una pelota pasa al SERVIDOR (desde el cliente)
+     */
+    private void handleBallPassedToServer() {
+        System.out.println("🔵 Controller: Buscando pelota para enviar al SERVIDOR");
+
+        // Buscar la pelota que está en el borde izquierdo (la que debe transferirse)
+        List<Model.Ball> balls = model.getBalls();
+        Model.Ball ballToSend = null;
+
+        for (Model.Ball ball : balls) {
+            if (ball.getX() <= model.LEFT_BORDER + 5) {
+                ballToSend = ball;
+                break;
+            }
+        }
+
+        if (ballToSend != null) {
+            System.out.println("   → Pelota ENCONTRADA en borde izquierdo: " + ballToSend);
+            System.out.println("   → Notificando a MasterController para enviar al SERVIDOR");
+
+            // Notificar al MasterController para que envíe la pelota
+            notifyMasterController("BALL_TO_SERVER", ballToSend);
+
+            // Eliminar la pelota del modelo local (ya se transfirió)
+            model.removeBall(ballToSend);
+            System.out.println("   → Pelota ELIMINADA del modelo local");
+        } else {
+            System.out.println("   ⚠️ No se encontró pelota en borde izquierdo");
         }
     }
 
@@ -483,16 +447,12 @@ public class Controller implements Observer {
         return isServerMode;
     }
 
-    public boolean isRunning() {
-        return isRunning;
+    public MasterController getMasterController() {
+        return masterController;
     }
 
     public int getGameLoopIterations() {
         return gameLoopIterations;
-    }
-
-    public MasterController getMasterController() {
-        return masterController;
     }
 
     // ==================== CLASE AUXILIAR ====================

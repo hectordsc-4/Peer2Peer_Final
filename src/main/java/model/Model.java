@@ -27,9 +27,9 @@ public class Model extends Observable {
     // Estados para el HealthChannel
     private boolean healthCheckPending;
     private long lastHealthCheckTime;
-    private static final long HEALTH_TIMEOUT = 5000; // 5 segundos
+    private static final long HEALTH_TIMEOUT = 5000;
 
-    // Contador de movimientos para depuración
+    // Contador de movimientos
     private int moveCount = 0;
 
     public Model() {
@@ -39,203 +39,239 @@ public class Model extends Observable {
         this.healthCheckPending = false;
         this.width = RIGHT_BORDER;
         this.height = BOTTOM_BORDER;
-        this.isServer = false; // Valor por defecto
+        this.isServer = false;
 
-        System.out.println("🎯 Model: INICIALIZADO - Dimensiones: " + width + "x" + height);
-        System.out.println("🎯 Model: Bordes - Izq: " + LEFT_BORDER + ", Der: " + RIGHT_BORDER +
-                ", Sup: " + TOP_BORDER + ", Inf: " + BOTTOM_BORDER);
+        System.out.println("🎯 Model: INICIALIZADO");
+        printTransferRules();
+    }
+
+    private void printTransferRules() {
+        System.out.println("\n📋 REGLAS DE TRANSFERENCIA:");
+        System.out.println("   CLIENTE:  → Borde IZQUIERDO: PELOTA SE VA (al servidor)");
+        System.out.println("   CLIENTE:  → Borde DERECHO:  Rebota (punto de entrada)");
+        System.out.println("   SERVIDOR: → Borde IZQUIERDO: Rebota (punto de entrada)");
+        System.out.println("   SERVIDOR: → Borde DERECHO:  PELOTA SE VA (al cliente)\n");
     }
 
     // ==================== MÉTODOS PARA GESTIÓN DE PELOTAS ====================
 
     public void addBall(Ball ball) {
-        if (ball == null) {
-            System.out.println("❌ Model: Intento de añadir pelota nula");
-            return;
-        }
+        if (ball == null) return;
 
         balls.add(ball);
         System.out.println("✅ Model: PELOTA AÑADIDA #" + balls.size() +
-                " - Pos: (" + ball.getX() + "," + ball.getY() +
-                ") Vel: (" + ball.getSpeedX() + "," + ball.getSpeedY() +
-                ") Tamaño: " + ball.getSize());
+                " - " + ball + " Rol: " + (isServer ? "SERVIDOR" : "CLIENTE"));
 
         setChanged();
         notifyObservers("BALL_ADDED");
     }
 
     public void removeBall(Ball ball) {
-        if (ball == null) {
-            System.out.println("❌ Model: Intento de eliminar pelota nula");
-            return;
-        }
+        if (ball == null) return;
 
         if (balls.remove(ball)) {
-            System.out.println("✅ Model: PELOTA ELIMINADA. Total restante: " + balls.size());
+            System.out.println("🗑️ Model: PELOTA ELIMINADA. Total: " + balls.size());
             setChanged();
             notifyObservers("BALL_REMOVED");
-        } else {
-            System.out.println("❌ Model: La pelota no existía en el modelo");
         }
     }
 
     public List<Ball> getBalls() {
-        return new ArrayList<>(balls); // Devolver copia para evitar modificaciones externas
-    }
-
-    public void updateBallPosition(Ball ball, int newX, int newY) {
-        if (ball == null) return;
-
-        ball.setX(newX);
-        ball.setY(newY);
-
-        setChanged();
-        notifyObservers("BALL_UPDATED");
+        return new ArrayList<>(balls);
     }
 
     /**
-     * MÉTODO CRÍTICO: Mueve todas las pelotas y verifica colisiones
-     * ESTE MÉTODO ES EL CORAZÓN DEL MOVIMIENTO
+     * ELIMINA TODAS LAS PELOTAS (útil al cambiar de rol)
+     */
+    public void clearAllBalls() {
+        int count = balls.size();
+        if (count > 0) {
+            balls.clear();
+            System.out.println("🧹 Model: " + count + " pelotas ELIMINadas por cambio de rol");
+            setChanged();
+            notifyObservers("BALL_REMOVED");
+        }
+    }
+
+    /**
+     * MUEVE TODAS LAS PELOTAS Y VERIFICA COLISIONES
      */
     public void moveBalls() {
         moveCount++;
 
-        if (balls.isEmpty()) {
-            // System.out.println("Model: moveBalls() #" + moveCount + " - No hay pelotas");
-            return;
-        }
+        if (balls.isEmpty()) return;
 
-        System.out.println("\n🔄 Model: moveBalls() #" + moveCount + " - MOVIENDO " + balls.size() + " PELOTAS");
+        boolean ballMoved = false;
 
-        boolean anyBallMoved = false;
+        // IMPORTANTE: Iterar sobre copia para evitar ConcurrentModificationException
+        List<Ball> ballsCopy = new ArrayList<>(balls);
 
-        for (int i = 0; i < balls.size(); i++) {
-            Ball ball = balls.get(i);
-
+        for (Ball ball : ballsCopy) {
             int oldX = ball.getX();
             int oldY = ball.getY();
-            int speedX = ball.getSpeedX();
-            int speedY = ball.getSpeedY();
 
-            System.out.println("   Pelota " + i + ": ANTES = (" + oldX + "," + oldY +
-                    ") vel=(" + speedX + "," + speedY + ")");
+            int newX = oldX + ball.getSpeedX();
+            int newY = oldY + ball.getSpeedY();
 
-            // Calcular nueva posición
-            int newX = oldX + speedX;
-            int newY = oldY + speedY;
+            // Verificar colisiones - esto puede NOTIFICAR y NO actualizar posición
+            // si la pelota debe transferirse
+            boolean shouldContinue = checkBorderCollision(ball, newX, newY);
 
-            System.out.println("      Intentando mover a (" + newX + "," + newY + ")");
+            // Si checkBorderCollision devolvió false, la pelota fue eliminada o transferida
+            if (!shouldContinue) {
+                continue;
+            }
 
-            // Verificar colisiones y actualizar posición
-            checkBorderCollision(ball, newX, newY);
-
-            // Verificar si realmente se movió
-            if (ball.getX() != oldX || ball.getY() != oldY) {
-                anyBallMoved = true;
-                System.out.println("      ✅ Pelota " + i + " MOVIÓ a (" + ball.getX() + "," + ball.getY() + ")");
-            } else {
-                System.out.println("      ⚠️ Pelota " + i + " NO se movió");
+            // Solo considerar movido si la pelota sigue existiendo y cambió posición
+            if (balls.contains(ball) && (ball.getX() != oldX || ball.getY() != oldY)) {
+                ballMoved = true;
             }
         }
 
-        if (anyBallMoved) {
+        if (ballMoved) {
             setChanged();
             notifyObservers("BALLS_MOVED");
-            System.out.println("   📢 NOTIFICACIÓN BALLS_MOVED enviada");
-        } else {
-            System.out.println("   ⚠️ Ninguna pelota se movió en esta iteración");
         }
     }
 
     /**
-     * Verifica colisiones con los bordes y actualiza la posición y velocidad
+     * VERIFICA COLISIONES CON LOS BORDES
+     *
+     * 📍 REGLAS DEFINITIVAS:
+     *
+     * CLIENTE:
+     *   - Borde IZQUIERDO: LA PELOTA SE VA (DESAPARECE, notifica para enviar al servidor)
+     *   - Borde DERECHO:    Rebota normal (aquí es donde APARECEN las del servidor)
+     *
+     * SERVIDOR:
+     *   - Borde IZQUIERDO:  Rebota normal (aquí es donde APARECEN las del cliente)
+     *   - Borde DERECHO:    LA PELOTA SE VA (DESAPARECE, notifica para enviar al cliente)
+     *
+     * @return true si la pelota sigue en el modelo, false si fue eliminada/transferida
      */
-    private void checkBorderCollision(Ball ball, int newX, int newY) {
+    private boolean checkBorderCollision(Ball ball, int newX, int newY) {
         int speedX = ball.getSpeedX();
         int speedY = ball.getSpeedY();
         int ballSize = ball.getSize();
 
-        // Variables para la nueva posición
         int finalX = newX;
         int finalY = newY;
 
-        // VERIFICAR COLISIONES HORIZONTALES (izquierda/derecha)
+        // ============================================================
+        // COLISIONES HORIZONTALES - LÓGICA DEFINITIVA
+        // ============================================================
+
+        // 📍 CASO 1: BORDE IZQUIERDO
         if (newX <= LEFT_BORDER) {
             if (isServer) {
-                // Servidor: rebote en borde izquierdo
+                // 🔴 SERVIDOR: Rebota en borde izquierdo (AQUÍ APARECEN las del cliente)
                 finalX = LEFT_BORDER;
                 ball.setSpeedX(-speedX);
-                System.out.println("      🔵 REBOTE: Borde izquierdo (servidor)");
+                System.out.println("   → [SERVIDOR] Rebote en borde IZQUIERDO (punto de entrada de clientes)");
             } else {
-                // Cliente: pelota pasa al servidor por borde izquierdo
-                finalX = RIGHT_BORDER - ballSize - 1;
-                System.out.println("      🟢 TRANSFERENCIA: Pelota pasando al SERVIDOR");
+                // 🔵 CLIENTE: DESAPARECE por borde izquierdo (VA AL SERVIDOR)
+                System.out.println("   🚪🔵 [CLIENTE] PELOTA DESAPARECE por borde IZQUIERDO → Notificando al SERVIDOR");
                 setChanged();
                 notifyObservers("BALL_PASSED_TO_SERVER");
-                // No cambiar velocidad porque la pelota se transferirá
+                // NO actualizamos posición, la pelota se eliminará en el Controller
+                return false; // Indicar que la pelota ya no debe procesarse más
             }
-        } else if (newX >= RIGHT_BORDER - ballSize) {
+        }
+        // 📍 CASO 2: BORDE DERECHO
+        else if (newX >= RIGHT_BORDER - ballSize) {
             if (!isServer) {
-                // Cliente: rebote en borde derecho
+                // 🔵 CLIENTE: Rebota en borde derecho (AQUÍ APARECEN las del servidor)
                 finalX = RIGHT_BORDER - ballSize;
                 ball.setSpeedX(-speedX);
-                System.out.println("      🔴 REBOTE: Borde derecho (cliente)");
+                System.out.println("   → [CLIENTE] Rebote en borde DERECHO (punto de entrada de servidores)");
             } else {
-                // Servidor: pelota pasa al cliente por borde derecho
-                finalX = LEFT_BORDER + 1;
-                System.out.println("      🟢 TRANSFERENCIA: Pelota pasando al CLIENTE");
+                // 🔴 SERVIDOR: DESAPARECE por borde derecho (VA AL CLIENTE)
+                System.out.println("   🚪🔴 [SERVIDOR] PELOTA DESAPARECE por borde DERECHO → Notificando al CLIENTE");
                 setChanged();
                 notifyObservers("BALL_PASSED_TO_CLIENT");
-                // No cambiar velocidad porque la pelota se transferirá
+                // NO actualizamos posición, la pelota se eliminará en el Controller
+                return false; // Indicar que la pelota ya no debe procesarse más
             }
         }
 
-        // VERIFICAR COLISIONES VERTICALES (arriba/abajo) - igual para ambos
+        // ============================================================
+        // COLISIONES VERTICALES (igual para ambos)
+        // ============================================================
+
         if (newY <= TOP_BORDER) {
             finalY = TOP_BORDER;
             ball.setSpeedY(-speedY);
-            System.out.println("      ⬆️ REBOTE: Borde superior");
+            System.out.println("   → Rebote en borde SUPERIOR");
         } else if (newY >= BOTTOM_BORDER - ballSize) {
             finalY = BOTTOM_BORDER - ballSize;
             ball.setSpeedY(-speedY);
-            System.out.println("      ⬇️ REBOTE: Borde inferior");
+            System.out.println("   → Rebote en borde INFERIOR");
         }
 
-        // Actualizar posición final
-        ball.setX(finalX);
-        ball.setY(finalY);
+        // Actualizar posición final (solo si la pelota no fue eliminada)
+        if (balls.contains(ball)) {
+            ball.setX(finalX);
+            ball.setY(finalY);
+        }
+
+        return true; // La pelota sigue en el modelo
     }
 
-    // ==================== MÉTODOS PARA GENERACIÓN AUTOMÁTICA ====================
+    // ==================== MÉTODOS PARA GENERACIÓN DE PELOTAS ====================
 
     /**
      * Genera una nueva pelota con posición y velocidad aleatorias
      */
     public void generateRandomBall() {
-        // Posición aleatoria (evitando los bordes)
         int x = LEFT_BORDER + 50 + (int) (Math.random() * (width - 150));
         int y = TOP_BORDER + 50 + (int) (Math.random() * (height - 150));
 
-        // Velocidad aleatoria (NUNCA CERO para que se muevan)
-        int speedX = (int) (Math.random() * 8) + 2; // 2-9 píxeles por frame
-        int speedY = (int) (Math.random() * 8) + 2; // 2-9 píxeles por frame
+        int speedX = (int) (Math.random() * 8) + 2;
+        int speedY = (int) (Math.random() * 8) + 2;
 
-        // Dirección aleatoria (positiva o negativa)
         if (Math.random() < 0.5) speedX = -speedX;
         if (Math.random() < 0.5) speedY = -speedY;
 
-        // Tamaño aleatorio
-        int size = (int) (Math.random() * 30) + 20; // 20-50 píxeles
+        int size = (int) (Math.random() * 30) + 20;
 
         Ball ball = new Ball(x, y, speedX, speedY, size);
 
-        System.out.println("\n🎲 Model: GENERANDO NUEVA PELOTA - " + ball.toString());
-
+        System.out.println("\n🎲 Model: GENERANDO NUEVA PELOTA - " + ball);
         addBall(ball);
     }
 
     /**
-     * Genera una pelota de prueba con movimiento garantizado
+     * Genera una pelota que irá hacia el borde de transferencia
+     * @param direction "left" para ir a la izquierda, "right" para ir a la derecha
+     */
+    public void generateTransferBall(String direction) {
+        int x, y, speedX, speedY;
+
+        if (direction.equalsIgnoreCase("left")) {
+            // Pelota que va hacia la izquierda (para probar transferencia cliente→servidor)
+            x = 200;
+            y = 300;
+            speedX = -5;
+            speedY = 2;
+            System.out.println("   🎯 Dirección: IZQUIERDA (probando transferencia CLIENTE → SERVIDOR)");
+        } else {
+            // Pelota que va hacia la derecha (para probar transferencia servidor→cliente)
+            x = 600;
+            y = 300;
+            speedX = 5;
+            speedY = 2;
+            System.out.println("   🎯 Dirección: DERECHA (probando transferencia SERVIDOR → CLIENTE)");
+        }
+
+        int size = 30;
+        Ball ball = new Ball(x, y, speedX, speedY, size);
+
+        System.out.println("\n🧪 Model: GENERANDO PELOTA DE TRANSFERENCIA - " + ball);
+        addBall(ball);
+    }
+
+    /**
+     * Genera una pelota de prueba en el centro
      */
     public void generateTestBall() {
         int x = 400;
@@ -246,8 +282,7 @@ public class Model extends Observable {
 
         Ball ball = new Ball(x, y, speedX, speedY, size);
 
-        System.out.println("\n🧪 Model: GENERANDO PELOTA DE PRUEBA - " + ball.toString());
-
+        System.out.println("\n🧪 Model: GENERANDO PELOTA DE PRUEBA - " + ball);
         addBall(ball);
     }
 
@@ -283,9 +318,29 @@ public class Model extends Observable {
         return isServer;
     }
 
+    /**
+     * CAMBIA EL ROL Y LIMPIA LAS PELOTAS EXISTENTES
+     * Esto es crucial para evitar comportamientos híbridos al cambiar de rol
+     */
     public void setServer(boolean server) {
+        String oldRole = isServer ? "SERVIDOR" : "CLIENTE";
+        String newRole = server ? "SERVIDOR" : "CLIENTE";
+
+        System.out.println("\n🔴🔵 Model: CAMBIANDO ROL DE " + oldRole + " A " + newRole);
+
+        // 🟢🟢🟢 CRÍTICO: Limpiar pelotas al cambiar de rol 🟢🟢🟢
+        int numBalls = balls.size();
+        if (numBalls > 0) {
+            System.out.println("   ⚠️ LIMPIANDO " + numBalls + " pelotas existentes por cambio de rol");
+            System.out.println("   (Las pelotas viejas no pueden mantener el mismo comportamiento)");
+            balls.clear();
+            setChanged();
+            notifyObservers("BALL_REMOVED");
+        }
+
         this.isServer = server;
-        System.out.println("Model: Rol cambiado a " + (server ? "SERVIDOR" : "CLIENTE"));
+
+        printTransferRules();
         setChanged();
         notifyObservers("ROLE_CHANGED");
     }
@@ -305,9 +360,8 @@ public class Model extends Observable {
         return peerAlive;
     }
 
-    public void setPeerAlive(boolean peerAlive) {
-        this.peerAlive = peerAlive;
-        System.out.println("Model: Peer " + (peerAlive ? "VIVO" : "MUERTO"));
+    public void setPeerAlive(boolean alive) {
+        this.peerAlive = alive;
         setChanged();
         notifyObservers("PEER_STATUS_CHANGED");
     }
@@ -322,29 +376,22 @@ public class Model extends Observable {
 
     // ==================== MÉTODOS DE UTILIDAD ====================
 
-    /**
-     * Limpia todas las pelotas
-     */
-    public void clearAllBalls() {
-        int count = balls.size();
-        balls.clear();
-        System.out.println("Model: " + count + " pelotas eliminadas");
-        setChanged();
-        notifyObservers("BALL_REMOVED");
-    }
-
-    /**
-     * Obtiene estadísticas del modelo
-     */
     public String getStats() {
         StringBuilder sb = new StringBuilder();
         sb.append("📊 Model Stats:\n");
         sb.append("  Pelotas: ").append(balls.size()).append("\n");
         sb.append("  Movimientos: ").append(moveCount).append("\n");
-        sb.append("  Rol: ").append(isServer ? "Servidor" : "Cliente").append("\n");
-        sb.append("  Conectado: ").append(isConnected).append("\n");
-        sb.append("  Peer vivo: ").append(peerAlive).append("\n");
-        sb.append("  Health pending: ").append(healthCheckPending).append("\n");
+        sb.append("  Rol: ").append(isServer ? "SERVIDOR" : "CLIENTE").append("\n");
+        sb.append("  Reglas:\n");
+        if (isServer) {
+            sb.append("    • Borde IZQUIERDO: Rebota (entrada de clientes)\n");
+            sb.append("    • Borde DERECHO:   PELOTA SE VA → al CLIENTE\n");
+        } else {
+            sb.append("    • Borde IZQUIERDO: PELOTA SE VA → al SERVIDOR\n");
+            sb.append("    • Borde DERECHO:   Rebota (entrada de servidores)\n");
+        }
+        sb.append("  Conectado: ").append(isConnected ? "SÍ" : "NO").append("\n");
+        sb.append("  Peer vivo: ").append(peerAlive ? "SÍ" : "NO").append("\n");
         return sb.toString();
     }
 
@@ -364,18 +411,10 @@ public class Model extends Observable {
             this.speedY = speedY;
             this.size = size;
 
-            // Validar que la velocidad no sea cero
-            if (speedX == 0) {
-                this.speedX = 1;
-                System.out.println("⚠️ Ball: speedX era 0, corregido a 1");
-            }
-            if (speedY == 0) {
-                this.speedY = 1;
-                System.out.println("⚠️ Ball: speedY era 0, corregido a 1");
-            }
+            if (speedX == 0) this.speedX = 1;
+            if (speedY == 0) this.speedY = 1;
         }
 
-        // Getters y setters
         public int getX() { return x; }
         public void setX(int x) { this.x = x; }
 
@@ -385,14 +424,12 @@ public class Model extends Observable {
         public int getSpeedX() { return speedX; }
         public void setSpeedX(int speedX) {
             this.speedX = speedX;
-            // Asegurar que nunca sea cero
             if (this.speedX == 0) this.speedX = 1;
         }
 
         public int getSpeedY() { return speedY; }
         public void setSpeedY(int speedY) {
             this.speedY = speedY;
-            // Asegurar que nunca sea cero
             if (this.speedY == 0) this.speedY = 1;
         }
 

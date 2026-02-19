@@ -2,6 +2,7 @@ package view;
 
 import controller.Controller;
 import model.Model;
+import utils.NetworkUtils;
 
 import javax.swing.*;
 import java.awt.*;
@@ -21,9 +22,15 @@ public class View {
     private JPanel statusPanel;
 
     // Componentes de control
+    private JRadioButton serverRadioButton;
+    private JRadioButton clientRadioButton;
+    private ButtonGroup roleGroup;
     private JTextField hostField;
     private JTextField portField;
-    private JButton connectButton;
+    private JButton openPortButton;
+    private JLabel localIPLabel;
+
+    // Componentes existentes
     private JButton disconnectButton;
     private JButton generateBallButton;
     private JButton exitButton;
@@ -36,28 +43,28 @@ public class View {
     private JLabel roleLabel;
     private JLabel ballCountLabel;
 
-    // Área de dibujo para las pelotas
+    // Área de dibujo
     private BallDrawingPanel ballDrawingPanel;
 
     // Flag para controlar inicialización
     private boolean initialized = false;
 
-    // Timer para animación (independiente del gameLoop)
+    // Timer para animación
     private Timer animationTimer;
 
     // Constructor
     public View(Model model) {
         this.model = model;
 
-        // Inicializar componentes de estado aquí para evitar null
+        // Inicializar componentes de estado
         this.statusLabel = new JLabel("Estado: Listo");
         this.connectionStatusLabel = new JLabel("Conectado: No");
         this.peerStatusLabel = new JLabel("Peer: Inactivo");
         this.healthStatusLabel = new JLabel("Health: OK");
-        this.roleLabel = new JLabel("Rol: " + (model.isServer() ? "Servidor" : "Cliente"));
+        this.roleLabel = new JLabel("Rol: No seleccionado");
         this.ballCountLabel = new JLabel("Pelotas: 0");
 
-        System.out.println("View: Constructor - Rol inicial: " + roleLabel.getText());
+        System.out.println("View: Constructor - " + NetworkUtils.getLocalIP());
     }
 
     // Método para establecer el controller
@@ -80,12 +87,10 @@ public class View {
                     initialized = true;
                     System.out.println("View: GUI inicializada correctamente");
 
-                    // Notificar al controller
                     if (controller != null) {
                         controller.onViewReady();
                     }
 
-                    // Iniciar timer de animación (30 FPS)
                     startAnimationTimer();
 
                 } catch (Exception e) {
@@ -98,20 +103,38 @@ public class View {
 
     private void initializeComponents() {
         // Frame principal
-        mainFrame = new JFrame("Peer-to-Peer Ball Game");
+        mainFrame = new JFrame("Peer-to-Peer Ball Game - " + NetworkUtils.getLocalIP());
 
         // Paneles
         gamePanel = new JPanel(new BorderLayout());
         controlPanel = new JPanel(new GridBagLayout());
         statusPanel = new JPanel(new GridLayout(1, 6, 5, 5));
 
-        // Campo de texto para host y puerto
-        hostField = new JTextField("localhost", 15);
+        // === COMPONENTES PARA CONEXIÓN ENTRE DISPOSITIVOS ===
+        serverRadioButton = new JRadioButton("Servidor", true);
+        clientRadioButton = new JRadioButton("Cliente");
+        roleGroup = new ButtonGroup();
+        roleGroup.add(serverRadioButton);
+        roleGroup.add(clientRadioButton);
+
+        hostField = new JTextField(15);
+        hostField.setText("192.168.1.");
+        hostField.setEnabled(false); // Inicialmente deshabilitado (modo servidor por defecto)
+
         portField = new JTextField("8080", 5);
 
-        // Botones
-        connectButton = new JButton("Conectar");
+        openPortButton = new JButton("Abrir Puerto");
+        openPortButton.setBackground(new Color(76, 175, 80));
+        openPortButton.setForeground(Color.WHITE);
+        openPortButton.setFont(new Font("Arial", Font.BOLD, 12));
+
+        localIPLabel = new JLabel("IP Local: " + NetworkUtils.getLocalIP());
+        localIPLabel.setForeground(Color.BLUE);
+
+        // Componentes existentes
         disconnectButton = new JButton("Desconectar");
+        disconnectButton.setEnabled(false);
+
         generateBallButton = new JButton("Generar Pelota");
         exitButton = new JButton("Salir");
 
@@ -120,61 +143,56 @@ public class View {
         ballDrawingPanel.setPreferredSize(new Dimension(model.getWidth(), model.getHeight()));
         ballDrawingPanel.setBackground(Color.WHITE);
         ballDrawingPanel.setBorder(BorderFactory.createLineBorder(Color.BLACK));
-
-        // Estado inicial de botones
-        disconnectButton.setEnabled(false);
-
-        System.out.println("View: Componentes inicializados");
     }
 
     private void layoutComponents() {
-        // Configurar panel de control con GridBagLayout
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.insets = new Insets(5, 5, 5, 5);
         gbc.fill = GridBagConstraints.HORIZONTAL;
 
-        // Fila 0: Label Host
+        // Fila 0: IP Local
         gbc.gridx = 0;
         gbc.gridy = 0;
-        controlPanel.add(new JLabel("Host:"), gbc);
+        gbc.gridwidth = 3;
+        controlPanel.add(localIPLabel, gbc);
 
-        // Fila 0: Campo Host
+        // Fila 1: Selector de rol
+        gbc.gridy = 1;
+        gbc.gridwidth = 1;
+        controlPanel.add(new JLabel("Modo:"), gbc);
+        gbc.gridx = 1;
+        controlPanel.add(serverRadioButton, gbc);
+        gbc.gridx = 2;
+        controlPanel.add(clientRadioButton, gbc);
+
+        // Fila 2: Host (solo para cliente)
+        gbc.gridx = 0;
+        gbc.gridy = 2;
+        controlPanel.add(new JLabel("Host:"), gbc);
         gbc.gridx = 1;
         gbc.gridwidth = 2;
         controlPanel.add(hostField, gbc);
 
-        // Fila 0: Label Puerto
-        gbc.gridx = 3;
+        // Fila 3: Puerto y botón
+        gbc.gridx = 0;
+        gbc.gridy = 3;
         gbc.gridwidth = 1;
         controlPanel.add(new JLabel("Puerto:"), gbc);
-
-        // Fila 0: Campo Puerto
-        gbc.gridx = 4;
+        gbc.gridx = 1;
         controlPanel.add(portField, gbc);
-
-        // Fila 1: Botón Conectar
-        gbc.gridx = 0;
-        gbc.gridy = 1;
-        gbc.gridwidth = 2;
-        controlPanel.add(connectButton, gbc);
-
-        // Fila 1: Botón Desconectar
         gbc.gridx = 2;
-        gbc.gridwidth = 2;
-        controlPanel.add(disconnectButton, gbc);
+        controlPanel.add(openPortButton, gbc);
 
-        // Fila 2: Botón Generar Pelota
+        // Fila 4: Botones de acción
         gbc.gridx = 0;
-        gbc.gridy = 2;
-        gbc.gridwidth = 3;
+        gbc.gridy = 4;
+        controlPanel.add(disconnectButton, gbc);
+        gbc.gridx = 1;
         controlPanel.add(generateBallButton, gbc);
-
-        // Fila 2: Botón Salir
-        gbc.gridx = 3;
-        gbc.gridwidth = 2;
+        gbc.gridx = 2;
         controlPanel.add(exitButton, gbc);
 
-        // Configurar panel de estado
+        // Panel de estado
         statusPanel.add(roleLabel);
         statusPanel.add(connectionStatusLabel);
         statusPanel.add(peerStatusLabel);
@@ -182,39 +200,187 @@ public class View {
         statusPanel.add(ballCountLabel);
         statusPanel.add(statusLabel);
 
-        // Establecer bordes para los paneles
-        controlPanel.setBorder(BorderFactory.createTitledBorder("Control"));
+        // Bordes
+        controlPanel.setBorder(BorderFactory.createTitledBorder("Control de Conexión"));
         statusPanel.setBorder(BorderFactory.createTitledBorder("Estado"));
-        gamePanel.setBorder(BorderFactory.createTitledBorder("Área de Juego"));
+        gamePanel.setBorder(BorderFactory.createTitledBorder("Área de Juego - IP: " +
+                NetworkUtils.getLocalIP()));
 
-        // Añadir paneles al gamePanel
+        // Añadir paneles
         gamePanel.add(ballDrawingPanel, BorderLayout.CENTER);
 
-        // Configurar layout del frame principal
         mainFrame.setLayout(new BorderLayout(10, 10));
         mainFrame.add(controlPanel, BorderLayout.NORTH);
         mainFrame.add(gamePanel, BorderLayout.CENTER);
         mainFrame.add(statusPanel, BorderLayout.SOUTH);
-
-        System.out.println("View: Layout completado");
     }
 
+    // ==================== MANEJADORES DE EVENTOS ====================
+
     private void setupEventHandlers() {
-        // Botón Conectar
-        connectButton.addActionListener(new ActionListener() {
+        // ===== MANEJADOR PARA BOTÓN SERVIDOR =====
+        serverRadioButton.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
+                // Solo procesar si realmente está seleccionado
+                if (!serverRadioButton.isSelected()) return;
+
+                String currentRole = model.isServer() ? "Servidor" : "Cliente";
+                System.out.println("\n🖱️ View: Usuario hizo clic en SERVIDOR (rol actual: " + currentRole + ")");
+
+                // Si ya está en modo servidor, no hacer nada
+                if (model.isServer()) {
+                    System.out.println("   → Ya está en modo SERVIDOR, ignorando");
+                    return;
+                }
+
+                // Verificar si hay pelotas que se perderán
+                int ballCount = model.getBalls().size();
+                if (ballCount > 0) {
+                    int option = JOptionPane.showConfirmDialog(mainFrame,
+                            "Al cambiar a modo SERVIDOR, las " + ballCount +
+                                    " pelotas actuales se ELIMINARÁN.\n" +
+                                    "¿Estás seguro?",
+                            "Cambio a Modo Servidor",
+                            JOptionPane.YES_NO_OPTION,
+                            JOptionPane.WARNING_MESSAGE);
+
+                    if (option != JOptionPane.YES_OPTION) {
+                        // Cancelar: volver a seleccionar el rol anterior
+                        System.out.println("   → Usuario CANCELÓ cambio a SERVIDOR");
+                        clientRadioButton.setSelected(true);
+                        return;
+                    }
+                }
+
+                // Usuario confirmó: cambiar el rol
+                System.out.println("   → Usuario CONFIRMÓ cambio a SERVIDOR");
+                if (controller != null) {
+                    try {
+                        int port = Integer.parseInt(portField.getText().trim());
+                        controller.startAsServer(port);
+                    } catch (NumberFormatException ex) {
+                        showErrorMessage("Puerto inválido");
+                        clientRadioButton.setSelected(true);
+                    }
+                }
+            }
+        });
+
+        // ===== MANEJADOR PARA BOTÓN CLIENTE =====
+        clientRadioButton.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                // Solo procesar si realmente está seleccionado
+                if (!clientRadioButton.isSelected()) return;
+
+                String currentRole = model.isServer() ? "Servidor" : "Cliente";
+                System.out.println("\n🖱️ View: Usuario hizo clic en CLIENTE (rol actual: " + currentRole + ")");
+
+                // Si ya está en modo cliente, no hacer nada
+                if (!model.isServer()) {
+                    System.out.println("   → Ya está en modo CLIENTE, ignorando");
+                    return;
+                }
+
+                // Verificar si hay pelotas que se perderán
+                int ballCount = model.getBalls().size();
+                if (ballCount > 0) {
+                    int option = JOptionPane.showConfirmDialog(mainFrame,
+                            "Al cambiar a modo CLIENTE, las " + ballCount +
+                                    " pelotas actuales se ELIMINARÁN.\n" +
+                                    "¿Estás seguro?",
+                            "Cambio a Modo Cliente",
+                            JOptionPane.YES_NO_OPTION,
+                            JOptionPane.WARNING_MESSAGE);
+
+                    if (option != JOptionPane.YES_OPTION) {
+                        // Cancelar: volver a seleccionar el rol anterior
+                        System.out.println("   → Usuario CANCELÓ cambio a CLIENTE");
+                        serverRadioButton.setSelected(true);
+                        return;
+                    }
+                }
+
+                // Validar IP
                 String host = hostField.getText().trim();
-                int port;
+                if (host.isEmpty()) {
+                    showErrorMessage("Debes introducir la IP del servidor");
+                    serverRadioButton.setSelected(true);
+                    return;
+                }
+
+                if (!isValidIP(host) && !host.equals("localhost")) {
+                    showErrorMessage("IP no válida: " + host);
+                    serverRadioButton.setSelected(true);
+                    return;
+                }
+
+                // Usuario confirmó: cambiar el rol
+                System.out.println("   → Usuario CONFIRMÓ cambio a CLIENTE");
+                if (controller != null) {
+                    try {
+                        int port = Integer.parseInt(portField.getText().trim());
+                        controller.connectToServer(host, port);
+                    } catch (NumberFormatException ex) {
+                        showErrorMessage("Puerto inválido");
+                        serverRadioButton.setSelected(true);
+                    }
+                }
+            }
+        });
+
+        // Botón Abrir Puerto / Conectar
+        openPortButton.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
                 try {
-                    port = Integer.parseInt(portField.getText().trim());
+                    int port = Integer.parseInt(portField.getText().trim());
+
                     if (port < 1 || port > 65535) {
                         showErrorMessage("Puerto inválido. Debe estar entre 1 y 65535.");
                         return;
                     }
-                    if (controller != null) {
-                        controller.onConnectButtonClicked(host, port);
+
+                    if (serverRadioButton.isSelected()) {
+                        // MODO SERVIDOR
+                        if (!NetworkUtils.isPortAvailable(port)) {
+                            int option = JOptionPane.showConfirmDialog(mainFrame,
+                                    "El puerto " + port + " ya está en uso.\n" +
+                                            "¿Quieres intentar con otro puerto?",
+                                    "Puerto ocupado",
+                                    JOptionPane.YES_NO_OPTION,
+                                    JOptionPane.WARNING_MESSAGE);
+
+                            if (option == JOptionPane.YES_OPTION) {
+                                portField.setText(String.valueOf(port + 1));
+                            }
+                            return;
+                        }
+
+                        if (controller != null) {
+                            controller.startAsServer(port);
+                        }
+
+                    } else {
+                        // MODO CLIENTE
+                        String host = hostField.getText().trim();
+
+                        if (host.isEmpty()) {
+                            showErrorMessage("Debes introducir la IP del servidor");
+                            return;
+                        }
+
+                        if (!isValidIP(host) && !host.equals("localhost")) {
+                            showErrorMessage("IP no válida: " + host);
+                            return;
+                        }
+
+                        if (controller != null) {
+                            controller.connectToServer(host, port);
+                        }
                     }
+
                 } catch (NumberFormatException ex) {
                     showErrorMessage("Puerto debe ser un número válido.");
                 }
@@ -226,7 +392,7 @@ public class View {
             @Override
             public void actionPerformed(ActionEvent e) {
                 if (controller != null) {
-                    controller.onDisconnectButtonClicked();
+                    controller.disconnectFromPeer();
                 }
             }
         });
@@ -250,65 +416,61 @@ public class View {
                 }
             }
         });
+    }
 
-        System.out.println("View: Event handlers configurados");
+    /**
+     * Valida formato de IP
+     */
+    private boolean isValidIP(String ip) {
+        if (ip == null || ip.isEmpty()) return false;
+
+        String[] parts = ip.split("\\.");
+        if (parts.length != 4) return false;
+
+        try {
+            for (String part : parts) {
+                int value = Integer.parseInt(part);
+                if (value < 0 || value > 255) return false;
+            }
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 
     private void configureFrame() {
         mainFrame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         mainFrame.pack();
-        mainFrame.setLocationRelativeTo(null); // Centrar en pantalla
+        mainFrame.setLocationRelativeTo(null);
         mainFrame.setVisible(true);
-
-        System.out.println("View: Frame configurado y visible");
     }
 
-    /**
-     * Timer de animación que repinta constantemente (30 FPS)
-     * ESTE ES EL CORAZÓN DE LA ANIMACIÓN
-     */
     private void startAnimationTimer() {
-        animationTimer = new Timer(16, new ActionListener() { // ~60 FPS (16ms)
-            private int frameCount = 0;
-            private long lastTime = System.currentTimeMillis();
-
+        animationTimer = new Timer(16, new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                frameCount++;
-                long currentTime = System.currentTimeMillis();
-
                 if (ballDrawingPanel != null) {
-                    // Repintar el panel en cada frame
                     ballDrawingPanel.repaint();
-
-                    // Calcular FPS cada 30 frames
-                    if (frameCount % 30 == 0) {
-                        long elapsed = currentTime - lastTime;
-                        int fps = (int) (30000 / elapsed); // 30 frames * 1000 / tiempo
-                        System.out.println("View: Animación - Frame " + frameCount +
-                                " | FPS: " + fps +
-                                " | Pelotas: " + model.getBalls().size());
-                        lastTime = currentTime;
-                    }
                 }
             }
         });
         animationTimer.start();
-        System.out.println("View: 🎬 Timer de animación iniciado (60 FPS)");
     }
 
     // ==================== MÉTODOS DE ACTUALIZACIÓN ====================
 
     public void refreshBallDisplay() {
-        if (!initialized) {
-            return;
-        }
+        if (!initialized) return;
 
-        // Forzar repintado inmediato
-        if (ballDrawingPanel != null) {
-            ballDrawingPanel.repaint();
-            updateBallCount();
-        }
+        SwingUtilities.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                if (ballDrawingPanel != null) {
+                    ballDrawingPanel.repaint();
+                    updateBallCount();
+                }
+            }
+        });
     }
 
     public void showConnectionStatus(boolean connected) {
@@ -318,8 +480,10 @@ public class View {
             @Override
             public void run() {
                 connectionStatusLabel.setText("Conectado: " + (connected ? "Sí" : "No"));
-                connectButton.setEnabled(!connected);
+                openPortButton.setEnabled(!connected);
                 disconnectButton.setEnabled(connected);
+                serverRadioButton.setEnabled(!connected);
+                clientRadioButton.setEnabled(!connected);
 
                 if (connected) {
                     statusLabel.setText("Estado: Conectado");
@@ -352,15 +516,49 @@ public class View {
         });
     }
 
+    /**
+     * MÉTODO CRÍTICO: Actualiza la UI cuando el modelo cambia de rol
+     * Garantiza que los radio buttons coincidan con el estado real del modelo
+     */
     public void showRole(String role) {
         if (!initialized) return;
 
         SwingUtilities.invokeLater(new Runnable() {
             @Override
             public void run() {
-                if (roleLabel != null) {
-                    roleLabel.setText("Rol: " + role);
+                System.out.println("\n🔴🔵 View: ACTUALIZANDO UI al rol: " + role);
+
+                // 1. Actualizar label de texto
+                roleLabel.setText("Rol: " + role);
+
+                // 2. SINCRONIZAR radio buttons con el rol REAL del modelo
+                if ("Servidor".equals(role)) {
+                    // El modelo dice SERVIDOR
+                    if (!serverRadioButton.isSelected()) {
+                        System.out.println("   → Forzando selección de SERVIDOR en UI");
+                        serverRadioButton.setSelected(true);
+                    }
+                    clientRadioButton.setSelected(false);
+                    hostField.setEnabled(false);
+                    openPortButton.setText("Abrir Puerto");
+                    openPortButton.setBackground(new Color(76, 175, 80));
+                    System.out.println("   → UI sincronizada a MODO SERVIDOR");
+
+                } else if ("Cliente".equals(role)) {
+                    // El modelo dice CLIENTE
+                    if (!clientRadioButton.isSelected()) {
+                        System.out.println("   → Forzando selección de CLIENTE en UI");
+                        clientRadioButton.setSelected(true);
+                    }
+                    serverRadioButton.setSelected(false);
+                    hostField.setEnabled(true);
+                    openPortButton.setText("Conectar a Servidor");
+                    openPortButton.setBackground(new Color(33, 150, 243));
+                    System.out.println("   → UI sincronizada a MODO CLIENTE");
                 }
+
+                // 3. Actualizar texto informativo en el panel de juego
+                ballDrawingPanel.repaint();
             }
         });
     }
@@ -418,15 +616,13 @@ public class View {
         private long lastFrameTime = System.currentTimeMillis();
         private int frameCount = 0;
 
-        // Colores personalizados
         private final Color DARK_RED = new Color(139, 0, 0);
-        private final Color BALL_COLOR = new Color(255, 99, 71); // Tomato
+        private final Color BALL_COLOR = new Color(255, 99, 71);
         private final Color SHADOW_COLOR = new Color(0, 0, 0, 50);
         private final Color HIGHLIGHT_COLOR = new Color(255, 255, 255, 100);
 
         public BallDrawingPanel(Model model) {
             this.model = model;
-            System.out.println("View: BallDrawingPanel creado");
         }
 
         @Override
@@ -442,7 +638,7 @@ public class View {
             g.setColor(Color.WHITE);
             g.fillRect(0, 0, getWidth(), getHeight());
 
-            // Dibujar cuadrícula de fondo (opcional, para ver movimiento)
+            // Dibujar cuadrícula
             g.setColor(new Color(240, 240, 240));
             for (int i = 0; i < getWidth(); i += 50) {
                 g.drawLine(i, 0, i, getHeight());
@@ -451,71 +647,85 @@ public class View {
                 g.drawLine(0, i, getWidth(), i);
             }
 
-            // Dibujar línea divisoria
+            // Dibujar línea divisoria y texto informativo
             Graphics2D g2d = (Graphics2D) g;
-            g2d.setStroke(new BasicStroke(2));
+            g2d.setStroke(new BasicStroke(3));
 
             if (model.isServer()) {
-                // Servidor: línea derecha
-                g.setColor(Color.BLUE);
+                // 🔴 SERVIDOR: línea derecha - las pelotas SE VAN por aquí
+                g.setColor(new Color(255, 0, 0, 180));
                 g.drawLine(model.RIGHT_BORDER - 1, 0, model.RIGHT_BORDER - 1, getHeight());
-                g.setFont(new Font("Arial", Font.BOLD, 12));
-                g.drawString("LÍMITE DE TRANSFERENCIA (al cliente)", model.RIGHT_BORDER - 220, 30);
-            } else {
-                // Cliente: línea izquierda
+
+                g.setFont(new Font("Arial", Font.BOLD, 14));
                 g.setColor(Color.RED);
+                g.drawString("🚪 SALIDA AL CLIENTE", model.RIGHT_BORDER - 180, 50);
+
+                g.setFont(new Font("Arial", Font.PLAIN, 12));
+                g.setColor(Color.BLUE);
+                g.drawString("📥 ENTRADA DE CLIENTES", model.LEFT_BORDER + 10, 50);
+
+            } else {
+                // 🔵 CLIENTE: línea izquierda - las pelotas SE VAN por aquí
+                g.setColor(new Color(0, 0, 255, 180));
                 g.drawLine(model.LEFT_BORDER + 1, 0, model.LEFT_BORDER + 1, getHeight());
-                g.setFont(new Font("Arial", Font.BOLD, 12));
-                g.drawString("LÍMITE DE TRANSFERENCIA (al servidor)", model.LEFT_BORDER + 10, 30);
+
+                g.setFont(new Font("Arial", Font.BOLD, 14));
+                g.setColor(Color.BLUE);
+                g.drawString("🚪 SALIDA AL SERVIDOR", model.LEFT_BORDER + 10, 50);
+
+                g.setFont(new Font("Arial", Font.PLAIN, 12));
+                g.setColor(Color.RED);
+                g.drawString("📥 ENTRADA DE SERVIDORES", model.RIGHT_BORDER - 200, 50);
             }
 
-            // Dibujar todas las pelotas
+            // Dibujar pelotas
             List<Model.Ball> balls = model.getBalls();
 
             if (balls.isEmpty()) {
-                // Mostrar mensaje si no hay pelotas
                 g.setColor(Color.GRAY);
                 g.setFont(new Font("Arial", Font.ITALIC, 18));
-                g.drawString("Haz clic en 'Generar Pelota' para comenzar", 200, 300);
+                g.drawString("Haz clic en 'Generar Pelota'", 250, 300);
             } else {
                 for (Model.Ball ball : balls) {
                     drawBall(g, ball);
                 }
             }
 
-            // Mostrar información de depuración
+            // Información en pantalla
             g.setColor(Color.BLACK);
             g.setFont(new Font("Monospaced", Font.PLAIN, 12));
-            g.drawString("Frames: " + frameCount + " | Frame time: " + frameTime + "ms", 10, 20);
-            g.drawString("Pelotas: " + balls.size(), 10, 40);
+            g.drawString("IP Local: " + NetworkUtils.getLocalIP(), 10, 20);
+            g.drawString("FPS: " + (frameTime > 0 ? 1000 / (int) frameTime : 0), 10, 35);
+            g.drawString("Pelotas: " + balls.size(), 10, 50);
 
-            // Mostrar posición de la primera pelota si existe
             if (!balls.isEmpty()) {
                 Model.Ball firstBall = balls.get(0);
                 g.drawString(String.format("Ball 0: (%d,%d) vel=(%d,%d)",
                         firstBall.getX(), firstBall.getY(),
-                        firstBall.getSpeedX(), firstBall.getSpeedY()), 10, 60);
+                        firstBall.getSpeedX(), firstBall.getSpeedY()), 10, 65);
             }
 
-            // Mostrar FPS
-            int fps = frameTime > 0 ? 1000 / (int) frameTime : 0;
-            g.setColor(Color.BLUE);
+            // Mostrar reglas activas
             g.setFont(new Font("Arial", Font.BOLD, 14));
-            g.drawString("FPS: " + fps, getWidth() - 100, 30);
+            if (model.isServer()) {
+                g.setColor(Color.RED);
+                g.drawString("MODO SERVIDOR: Las pelotas SALEN por borde DERECHO", 200, 550);
+            } else {
+                g.setColor(Color.BLUE);
+                g.drawString("MODO CLIENTE: Las pelotas SALEN por borde IZQUIERDO", 200, 550);
+            }
         }
 
         private void drawBall(Graphics g, Model.Ball ball) {
             Graphics2D g2d = (Graphics2D) g.create();
 
-            // Habilitar antialiasing
             g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2d.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
 
-            // Dibujar sombra
+            // Sombra
             g2d.setColor(SHADOW_COLOR);
             g2d.fillOval(ball.getX() + 2, ball.getY() + 2, ball.getSize(), ball.getSize());
 
-            // Dibujar pelota con gradiente
+            // Gradiente
             RadialGradientPaint gradient = new RadialGradientPaint(
                     ball.getX() + ball.getSize()/3,
                     ball.getY() + ball.getSize()/3,
@@ -526,30 +736,21 @@ public class View {
             g2d.setPaint(gradient);
             g2d.fillOval(ball.getX(), ball.getY(), ball.getSize(), ball.getSize());
 
-            // Dibujar borde
+            // Borde
             g2d.setColor(Color.BLACK);
             g2d.setStroke(new BasicStroke(2));
             g2d.drawOval(ball.getX(), ball.getY(), ball.getSize(), ball.getSize());
 
-            // Dibujar reflejo
+            // Reflejo
             g2d.setColor(HIGHLIGHT_COLOR);
             g2d.fillOval(ball.getX() + ball.getSize()/5,
                     ball.getY() + ball.getSize()/5,
                     ball.getSize()/4,
                     ball.getSize()/4);
 
-            // Dibujar número de pelota para identificación
-            g2d.setColor(Color.WHITE);
-            g2d.setFont(new Font("Arial", Font.BOLD, 10));
-            String id = String.valueOf(System.identityHashCode(ball) % 100);
-            g2d.drawString(id, ball.getX() + ball.getSize()/2 - 5,
-                    ball.getY() + ball.getSize()/2 + 5);
-
             g2d.dispose();
         }
     }
-
-    // ==================== MÉTODOS DE CIERRE ====================
 
     public void close() {
         if (animationTimer != null) {
@@ -562,7 +763,6 @@ public class View {
                 if (mainFrame != null) {
                     mainFrame.dispose();
                 }
-                System.out.println("View: Cerrada");
             }
         });
     }
